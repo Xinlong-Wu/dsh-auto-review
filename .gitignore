@@ -1,0 +1,6 @@
+.reference/
+node_modules/
+coverage/
+*.tgz
+.tmp/
+.dsh-smoke/

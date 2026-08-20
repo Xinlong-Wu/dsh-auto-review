@@ -11,7 +11,7 @@
         sandbox: read-only
         approval: ask
         name: auto-review
-        description: Start read-only and let a reviewer model decide each wider retry.
+        description: Start read-only, exempt proven workspace reads, and review Shell, network, MCP, and wider retries.
       workspace-write:
         sandbox: workspace-write
         approval: ask
@@ -29,3 +29,6 @@
       config:
         provider: !!js process.env.DSH_AUTO_REVIEW_PROVIDER
         model: !!js process.env.DSH_AUTO_REVIEW_MODEL
+        auditPath: !!js process.env.DSH_AUTO_REVIEW_AUDIT_PATH
+        auditDetail: !!js process.env.DSH_AUTO_REVIEW_AUDIT_DETAIL
+        manualOverride: !!js process.env.DSH_AUTO_REVIEW_MANUAL_OVERRIDE

@@ -77,8 +77,8 @@ test('client save writes only changed fields and keeps the route atomic', async 
   plugin.apply({ inject(_deps, callback) { optionalCallback = callback } })
   const snapshot = {
     status: 'ready',
-    value: { timeoutMs: 30000, maxOutputTokens: 600, maxEvidenceBytes: 131072, maxActionBytes: 32768, maxTranscriptEntries: 80, maxEntryBytes: 8192 },
-    base: { timeoutMs: 30000, maxOutputTokens: 600, maxEvidenceBytes: 131072, maxActionBytes: 32768, maxTranscriptEntries: 80, maxEntryBytes: 8192 },
+    value: { timeoutMs: 30000, maxOutputTokens: 600, maxEvidenceBytes: 131072, maxActionBytes: 32768, maxTranscriptEntries: 80, maxEntryBytes: 8192, reviewShell: true, reviewNetwork: true, reviewMcp: true, reviewGenericApproval: true, manualOverride: 'denied-and-unavailable', auditEnabled: true, auditDetail: 'summary', auditMaxBytes: 16777216, maxAuditRecordBytes: 262144 },
+    base: { timeoutMs: 30000, maxOutputTokens: 600, maxEvidenceBytes: 131072, maxActionBytes: 32768, maxTranscriptEntries: 80, maxEntryBytes: 8192, reviewShell: true, reviewNetwork: true, reviewMcp: true, reviewGenericApproval: true, manualOverride: 'denied-and-unavailable', auditEnabled: true, auditDetail: 'summary', auditMaxBytes: 16777216, maxAuditRecordBytes: 262144 },
     user: {}, revision: 1, writable: true, mode: 'host',
   }
   const writes = []
@@ -99,9 +99,30 @@ test('client save writes only changed fields and keeps the route atomic', async 
   const draft = {
     provider: 'review-provider', model: 'review-model', timeoutMs: '30000', maxOutputTokens: '600',
     maxEvidenceBytes: '131072', maxActionBytes: '32768', maxTranscriptEntries: '80', maxEntryBytes: '8192',
+    reviewShell: 'true', reviewNetwork: 'true', reviewMcp: 'true', reviewGenericApproval: 'true',
+    manualOverride: 'denied-and-unavailable', auditEnabled: 'true', auditPath: '', auditDetail: 'summary',
+    auditMaxBytes: '16777216', maxAuditRecordBytes: '262144',
   }
   await save(draft, [])
   assert.deepEqual(writes, [['set', 'route', { provider: 'review-provider', model: 'review-model' }]])
+
+  writes.length = 0
+  snapshot.value.reviewShell = false
+  draft.auditDetail = 'full'
+  await save(draft, [], ['auditDetail'])
+  assert.deepEqual(writes, [['set', 'auditDetail', 'full']])
+  assert.equal(snapshot.value.reviewShell, false)
+
+  const normalSet = settings.set
+  settings.set = async (field, value) => {
+    if (field === 'maxActionBytes' && value === 64000) return
+    return normalSet(field, value)
+  }
+  draft.maxEvidenceBytes = '65536'
+  draft.maxActionBytes = '64000'
+  await assert.rejects(save(draft, [], ['maxEvidenceBytes', 'maxActionBytes']), /did not land/)
+  assert.equal(snapshot.value.maxEvidenceBytes, 131072)
+  assert.equal(snapshot.value.maxActionBytes, 32768)
 })
 
 test('client tolerates settingsScope without slots', async () => {

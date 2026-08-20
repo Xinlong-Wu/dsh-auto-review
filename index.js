@@ -8,19 +8,29 @@ import {
   settingsToConfig,
   validateResolvedSettings,
 } from './lib/config.js'
-import { buildEvidence, sandboxEscalationTarget } from './lib/evidence.js'
+import { createAuditWriter } from './lib/audit.js'
+import { findPlannedAction, sandboxEscalationTarget } from './lib/evidence.js'
 import { deepFreeze } from './lib/freeze.js'
-import { reviewEvidence } from './lib/reviewer.js'
+import { orchestrateReview } from './lib/orchestrator.js'
+import { createPendingTargetStore } from './lib/pending-targets.js'
+import {
+  classifyProactiveTarget,
+  createExtensionTarget,
+  createSandboxTarget,
+  targetTokenReason,
+  tokenFromReason,
+} from './lib/targets.js'
+export { AUTO_REVIEW_COMPLETED, AUTO_REVIEW_STARTED } from './lib/events.js'
 
 export const name = 'dsh-auto-review'
-export const inject = ['llm', 'approval', 'permissionPresets', 'sandboxPolicy']
+export const inject = ['llm', 'approval', 'permissionPresets', 'sandboxPolicy', 'tools']
 export { Config }
 
 function denialNotice(result) {
-  if (result.decision !== undefined) {
-    return `Auto-review denied this escalation (risk: ${result.decision.risk_level}, authorization: ${result.decision.user_authorization}).`
+  if (result.guardian.riskLevel !== null) {
+    return `Auto-review denied this operation (risk: ${result.guardian.riskLevel}, authorization: ${result.guardian.userAuthorization}).`
   }
-  return 'Auto-review denied this escalation because the review could not be completed safely.'
+  return 'Auto-review denied this operation because the review could not be completed safely.'
 }
 
 function injectNotice(agent, text) {
@@ -38,29 +48,75 @@ function injectNotice(agent, text) {
 }
 
 function logDecision(ctx, request, result) {
-  const fields = {
+  ctx.logger?.info?.('auto-review decision', {
+    reviewId: result.record.reviewId,
     sessionId: request.agent.session.id,
+    callId: request.callId ?? null,
     toolName: request.toolName,
     outcome: result.approvalOutcome,
-    durationMs: result.durationMs ?? 0,
-    ...(result.decision === undefined ? {} : {
-      riskLevel: result.decision.risk_level,
-      userAuthorization: result.decision.user_authorization,
-    }),
-    ...(result.failure === undefined ? {} : { failure: result.failure }),
+    guardianStatus: result.guardian.status,
+    riskLevel: result.guardian.riskLevel,
+    userAuthorization: result.guardian.userAuthorization,
+    manualOverride: result.manualOverride.outcome,
+    auditPersisted: result.audit.persisted,
+    durationMs: result.record.durationMs,
+  })
+}
+
+function strictlyWider(current, requested) {
+  return current === 'read-only'
+    ? requested === 'workspace-write' || requested === 'danger-full-access'
+    : current === 'workspace-write' && requested === 'danger-full-access'
+}
+
+function sandboxTargetFor(session, request, sandboxPolicy) {
+  const parsedReason = sandboxEscalationTarget(request)
+  if (parsedReason === undefined) return undefined
+  const plannedAction = findPlannedAction(session, request)
+  const args = plannedAction.arguments
+  if (typeof args !== 'object' || args === null || Array.isArray(args)
+    || args.sandbox_permissions !== parsedReason.mode
+    || typeof args.justification !== 'string' || args.justification.trim() === '') {
+    throw new Error('auto-review: logged tool arguments do not prove the requested sandbox escalation')
   }
-  ctx.logger?.info?.('auto-review decision', fields)
+  const exactReason = `escalate sandbox to ${args.sandbox_permissions}: ${args.justification}`
+  if (request.reason !== exactReason) throw new Error('auto-review: sandbox escalation reason does not exactly match logged arguments')
+  const policy = sandboxPolicy.resolve({ session })
+  if (!strictlyWider(policy.mode, parsedReason.mode)) {
+    throw new Error(`auto-review: sandbox target ${parsedReason.mode} is not wider than ${policy.mode}`)
+  }
+  return createSandboxTarget({
+    session,
+    request,
+    plannedAction,
+    parsedArguments: args,
+    policy,
+    sandboxTarget: parsedReason.mode,
+  })
+}
+
+function track(active, operation) {
+  active.add(operation)
+  void operation.then(
+    () => active.delete(operation),
+    () => active.delete(operation),
+  )
+  return operation
 }
 
 export function apply(ctx, inputConfig = {}) {
   const configs = createConfigController(inputConfig)
   const lifecycle = new AbortController()
   const active = new Set()
+  const pendingTargets = createPendingTargetStore()
+  const audit = createAuditWriter({ logger: ctx.logger })
 
   ctx.effect(() => async () => {
     lifecycle.abort(new Error('auto-review plugin disposed'))
+    pendingTargets.clear()
     await Promise.allSettled([...active])
-  }, 'auto-review: abort and drain active reviews')
+    await audit.dispose()
+  }, 'auto-review: abort and drain active reviews and audit')
 
   ctx.inject(['settings'], (settingsCtx) => {
     const scope = settingsCtx.settings.register(SETTINGS_NAMESPACE, SettingsConfig, {
@@ -78,55 +134,78 @@ export function apply(ctx, inputConfig = {}) {
     }, 'auto-review: live settings')
   })
 
-  const handle = async (request) => {
-    const session = request.agent.session
-    let evidence
-    try {
-      evidence = buildEvidence({
-        session,
-        request,
-        sandboxPolicy: ctx.sandboxPolicy,
-        config: configs.get(),
-      })
-    } catch (error) {
-      const result = {
-        approvalOutcome: request.signal?.aborted || lifecycle.signal.aborted ? 'cancelled' : 'unavailable',
-        failure: 'invalid-review-evidence',
-        error: error instanceof Error ? error.message : String(error),
-      }
-      if (!request.signal?.aborted && !lifecycle.signal.aborted) {
-        logDecision(ctx, request, result)
-        injectNotice(request.agent, denialNotice(result))
-      }
-      return result.approvalOutcome
+  ctx.on('tools/pre-execute', async (exec, next) => {
+    const agent = exec.agent
+    if (agent === undefined || ctx.permissionPresets.current(agent.session.events) !== 'auto-review') return next()
+    const config = configs.get()
+    const policy = ctx.sandboxPolicy.resolve({ session: agent.session })
+    const environment = {
+      cwd: agent.session.header?.cwd ?? policy.workspaceRoot,
+      workspaceRoot: policy.workspaceRoot,
     }
+    const target = await classifyProactiveTarget(exec, environment, config, ctx.get('fs'))
+    if (target === undefined) return next()
+    const downstream = await next()
+    if (downstream.kind !== 'allow') return downstream
+    exec.signal.throwIfAborted()
+    const token = pendingTargets.issue(agent.session, exec.callId, target)
+    return { kind: 'ask', reason: targetTokenReason(token) }
+  }, { prepend: true })
 
-    const result = await reviewEvidence({
-      llm: ctx.llm,
-      session,
-      requestSignal: request.signal,
-      lifecycleSignal: lifecycle.signal,
-      evidence,
-      config: configs.get(),
-    })
-    if (request.signal?.aborted || lifecycle.signal.aborted) return 'cancelled'
-    logDecision(ctx, request, result)
-    if (result.approvalOutcome === 'rejected' || result.approvalOutcome === 'unavailable') {
-      injectNotice(request.agent, denialNotice(result))
-    }
-    return result.approvalOutcome
-  }
+  ctx.on('tools/result', (exec) => {
+    if (exec.agent !== undefined) pendingTargets.discard(exec.agent.session, exec.callId)
+  })
 
   ctx.on('approval/request', (request, next) => {
     const session = request.agent.session
     if (ctx.permissionPresets.current(session.events) !== 'auto-review') return next()
-    if (sandboxEscalationTarget(request) === undefined) return next()
-    const operation = handle(request)
-    active.add(operation)
-    void operation.then(
-      () => active.delete(operation),
-      () => active.delete(operation),
-    )
-    return operation
+    const config = configs.get()
+    let target
+    try {
+      const token = tokenFromReason(request.reason)
+      if (token !== undefined) {
+        if (request.callId === undefined) return Promise.resolve('unavailable')
+        target = pendingTargets.consume(session, request.callId, token)
+        if (target === undefined || target.toolName !== request.toolName) return Promise.resolve('unavailable')
+      } else {
+        target = sandboxTargetFor(session, request, ctx.sandboxPolicy)
+        if (target === undefined) {
+          if (!config.reviewGenericApproval) return next()
+          const plannedAction = findPlannedAction(session, request, { required: false })
+          const policy = ctx.sandboxPolicy.resolve({ session })
+          target = createExtensionTarget({ session, request, plannedAction, policy })
+        }
+      }
+    } catch (error) {
+      ctx.logger?.warn?.(`auto-review target construction failed: ${error instanceof Error ? error.message : String(error)}`)
+      if (!request.signal?.aborted && !lifecycle.signal.aborted) {
+        injectNotice(request.agent, 'Auto-review denied this operation because its exact target could not be proven.')
+      }
+      return Promise.resolve(request.signal?.aborted || lifecycle.signal.aborted ? 'cancelled' : 'unavailable')
+    }
+
+    const operation = orchestrateReview({
+      ctx,
+      request,
+      target,
+      config,
+      lifecycleSignal: lifecycle.signal,
+      audit,
+      userQuestions: ctx.get('userQuestions'),
+    }).then((result) => {
+      if (request.signal?.aborted || lifecycle.signal.aborted) return 'cancelled'
+      logDecision(ctx, request, result)
+      if (result.approvalOutcome === 'rejected' || result.approvalOutcome === 'unavailable') {
+        injectNotice(request.agent, denialNotice(result))
+      }
+      return result.approvalOutcome
+    }, (error) => {
+      ctx.logger?.error?.(`auto-review orchestration failed: ${error instanceof Error ? error.message : String(error)}`)
+      if (!request.signal?.aborted && !lifecycle.signal.aborted) {
+        injectNotice(request.agent, 'Auto-review denied this operation because its safety review failed.')
+      }
+      return request.signal?.aborted || lifecycle.signal.aborted ? 'cancelled' : 'unavailable'
+    })
+    return track(active, operation)
   }, { prepend: true })
 }

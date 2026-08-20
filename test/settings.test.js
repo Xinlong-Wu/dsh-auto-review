@@ -21,23 +21,25 @@ function responseStream() {
 
 test('optional settings owns live config and restores base on disposal', async () => {
   let optionalCallback
-  let handler
+  const handlers = new Map()
   const routes = []
   const ctx = {
     llm: { stream: options => { routes.push([options.provider, options.model]); return responseStream() } },
     permissionPresets: { current: () => 'auto-review' },
     sandboxPolicy: { resolve: () => ({ mode: 'read-only', workspaceRoot: '/w' }) },
-    logger: { info() {} },
+    logger: { info() {}, warn() {}, error() {} },
+    events: { dispatch: () => [] },
+    get: () => undefined,
     effect(installer) { return installer() },
     inject(_deps, callback) { optionalCallback = callback },
-    on(_name, callback) { handler = callback },
+    on(name, callback) { handlers.set(name, callback) },
   }
-  apply(ctx, { provider: 'base', model: 'm' })
+  apply(ctx, { provider: 'base', model: 'm', auditEnabled: false, manualOverride: 'never' })
 
   let watcher
   let effectDisposer
   const scope = {
-    get: () => ({ route: { provider: 'settings', model: 'm' }, timeoutMs: 30000, maxOutputTokens: 600, maxEvidenceBytes: 131072, maxActionBytes: 32768, maxTranscriptEntries: 80, maxEntryBytes: 8192 }),
+    get: () => ({ route: { provider: 'settings', model: 'm' }, timeoutMs: 30000, maxOutputTokens: 600, maxEvidenceBytes: 131072, maxActionBytes: 32768, maxTranscriptEntries: 80, maxEntryBytes: 8192, auditEnabled: false, manualOverride: 'never' }),
     watch: callback => { watcher = callback; return () => { watcher = undefined } },
   }
   const settingsCtx = {
@@ -53,24 +55,27 @@ test('optional settings owns live config and restores base on disposal', async (
   optionalCallback(settingsCtx)
 
   const request = { agent: { session: makeSession(), inject() {} }, callId: 'c', toolName: 'bash', reason: 'escalate sandbox to danger-full-access: inspect public docs' }
-  await handler(request, async () => 'rejected')
+  await handlers.get('approval/request')(request, async () => 'rejected')
   watcher({ ...scope.get(), route: { provider: 'updated', model: 'm' } })
-  await handler(request, async () => 'rejected')
+  await handlers.get('approval/request')(request, async () => 'rejected')
   effectDisposer()
-  await handler(request, async () => 'rejected')
+  await handlers.get('approval/request')(request, async () => 'rejected')
   assert.deepEqual(routes, [['settings', 'm'], ['updated', 'm'], ['base', 'm']])
 })
 
 test('absence of settings does not prevent core activation', () => {
-  let handler
+  const handlers = new Map()
   const ctx = {
     llm: { stream: responseStream },
     permissionPresets: { current: () => 'auto-review' },
     sandboxPolicy: { resolve: () => ({ mode: 'read-only', workspaceRoot: '/w' }) },
+    events: { dispatch: () => [] },
+    get: () => undefined,
     effect(installer) { return installer() },
     inject() {},
-    on(_name, callback) { handler = callback },
+    on(name, callback) { handlers.set(name, callback) },
   }
-  apply(ctx, { provider: 'base', model: 'm' })
-  assert.equal(typeof handler, 'function')
+  apply(ctx, { provider: 'base', model: 'm', auditEnabled: false })
+  assert.equal(typeof handlers.get('approval/request'), 'function')
+  assert.equal(typeof handlers.get('tools/pre-execute'), 'function')
 })

@@ -17,6 +17,10 @@ test('provider and model must be configured together', () => {
 test('numeric constraints and related budgets fail loud', () => {
   assert.throws(() => resolveConfig({ timeoutMs: 0 }), /timeoutMs/)
   assert.throws(() => resolveConfig({ maxActionBytes: 5000, maxEvidenceBytes: 4096 }), /cannot exceed/)
+  assert.throws(() => resolveConfig({ maxAuditRecordBytes: 70000, auditMaxBytes: 65536 }), /cannot exceed/)
+  assert.throws(() => resolveConfig({ manualOverride: 'always' }), /manualOverride/)
+  assert.throws(() => resolveConfig({ auditDetail: 'raw' }), /auditDetail/)
+  assert.throws(() => resolveConfig({ auditPath: '   ' }), /auditPath/)
 })
 
 test('config controller restores base and ignores stale owners', () => {

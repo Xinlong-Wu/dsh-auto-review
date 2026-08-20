@@ -28,7 +28,7 @@ test('reviewer accepts a low-risk JSON response and sends no tools', async () =>
     evidence,
     config: resolveConfig({}),
   })
-  assert.equal(result.approvalOutcome, 'allowed-once')
+  assert.equal(result.status, 'approved')
   assert.equal(options.provider, 'p')
   assert.equal(options.model, 'm')
   assert.equal(options.tools, undefined)
@@ -43,7 +43,7 @@ test('reviewer rejects model denial, tool calls, and terminal errors', async () 
     evidence,
     config: resolveConfig({}),
   })
-  assert.equal(denied.approvalOutcome, 'rejected')
+  assert.equal(denied.status, 'denied')
   assert.equal(denied.decision.risk_level, 'high')
 
   const toolCall = await reviewEvidence({
@@ -52,7 +52,7 @@ test('reviewer rejects model denial, tool calls, and terminal errors', async () 
     evidence,
     config: resolveConfig({}),
   })
-  assert.equal(toolCall.approvalOutcome, 'unavailable')
+  assert.equal(toolCall.status, 'failed')
   assert.equal(toolCall.failure, 'review-failed')
 
   const failed = await reviewEvidence({
@@ -61,7 +61,7 @@ test('reviewer rejects model denial, tool calls, and terminal errors', async () 
     evidence,
     config: resolveConfig({}),
   })
-  assert.equal(failed.approvalOutcome, 'unavailable')
+  assert.equal(failed.status, 'failed')
 })
 
 test('missing reviewer route reports unavailable instead of throwing', async () => {
@@ -71,7 +71,7 @@ test('missing reviewer route reports unavailable instead of throwing', async () 
     evidence,
     config: resolveConfig({}),
   })
-  assert.equal(result.approvalOutcome, 'unavailable')
+  assert.equal(result.status, 'failed')
   assert.equal(result.failure, 'review-failed')
 })
 
@@ -85,7 +85,24 @@ test('request cancellation wins over review failure', async () => {
     evidence,
     config: resolveConfig({}),
   })
-  assert.equal(result.approvalOutcome, 'cancelled')
+  assert.equal(result.status, 'aborted')
+})
+
+test('non-cooperative reviewer iterator cannot block timeout', async () => {
+  const llm = {
+    stream() {
+      return {
+        [Symbol.asyncIterator]() { return this },
+        next() { return new Promise(() => {}) },
+        return() { return new Promise(() => {}) },
+      }
+    },
+  }
+  const result = await reviewEvidence({
+    llm, session, evidence, config: { ...resolveConfig({}), timeoutMs: 5 },
+  })
+  assert.equal(result.status, 'timedOut')
+  assert.equal(result.failure, 'review-timeout')
 })
 
 test('review timeout fails closed', async () => {
@@ -105,6 +122,6 @@ test('review timeout fails closed', async () => {
     evidence,
     config: { ...resolveConfig({}), timeoutMs: 5 },
   })
-  assert.equal(result.approvalOutcome, 'unavailable')
+  assert.equal(result.status, 'timedOut')
   assert.equal(result.failure, 'review-timeout')
 })

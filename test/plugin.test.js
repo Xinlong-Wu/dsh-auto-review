@@ -14,10 +14,11 @@ function makeSession() {
   }
 }
 
-function makeContext({ preset = 'auto-review', response = '{"outcome":"allow"}' } = {}) {
-  let approvalHandler
+function makeContext({ preset = 'auto-review', response = '{"outcome":"allow"}', services = {} } = {}) {
+  const handlers = new Map()
   let optionalSettings
   const logs = []
+  const disposers = []
   const ctx = {
     llm: {
       stream: () => (async function* () {
@@ -27,27 +28,30 @@ function makeContext({ preset = 'auto-review', response = '{"outcome":"allow"}' 
     },
     permissionPresets: { current: () => preset },
     sandboxPolicy: { resolve: () => ({ mode: 'read-only', workspaceRoot: '/workspace' }) },
-    effect(installer) { return installer() },
-    inject(deps, callback) {
-      if (deps[0] === 'settings') optionalSettings = callback
-    },
+    events: { dispatch: () => [] },
+    get: name => services[name],
+    effect(installer) { const disposer = installer(); disposers.push(disposer); return disposer },
+    inject(deps, callback) { if (deps[0] === 'settings') optionalSettings = callback },
     on(name, handler, options) {
-      assert.equal(name, 'approval/request')
-      assert.deepEqual(options, { prepend: true })
-      approvalHandler = handler
-      return () => { approvalHandler = undefined }
+      if (name === 'approval/request' || name === 'tools/pre-execute') assert.deepEqual(options, { prepend: true })
+      handlers.set(name, handler)
+      return () => handlers.delete(name)
     },
-    logger: { info: (...args) => logs.push(args) },
+    logger: {
+      info: (...args) => logs.push(['info', ...args]),
+      warn: (...args) => logs.push(['warn', ...args]),
+      error: (...args) => logs.push(['error', ...args]),
+    },
   }
-  apply(ctx, {})
-  return { ctx, handler: () => approvalHandler, optionalSettings: () => optionalSettings, logs }
+  apply(ctx, { auditEnabled: false, manualOverride: 'never' })
+  return { ctx, handlers, optionalSettings: () => optionalSettings, logs, disposers }
 }
 
 function request(session = makeSession()) {
   const notices = []
   return {
     value: {
-      agent: { session, inject: message => notices.push(message) },
+      agent: { id: 'agent-1', session, inject: message => notices.push(message) },
       callId: 'call-1',
       toolName: 'bash',
       reason: 'escalate sandbox to danger-full-access: read public docs',
@@ -60,35 +64,35 @@ test('non-auto-review presets delegate to the next answerer', async () => {
   const harness = makeContext({ preset: 'workspace-write' })
   const item = request()
   let delegated = 0
-  const outcome = await harness.handler()(item.value, async () => { delegated += 1; return 'allowed-once' })
+  const outcome = await harness.handlers.get('approval/request')(item.value, async () => { delegated += 1; return 'allowed-once' })
   assert.equal(outcome, 'allowed-once')
   assert.equal(delegated, 1)
 })
 
-test('generic approvals still delegate to the human answerer', async () => {
+test('generic approvals are reviewed in auto-review mode', async () => {
   const harness = makeContext()
   const item = request()
   item.value.reason = 'approve a non-sandbox hook'
   let delegated = 0
-  const outcome = await harness.handler()(item.value, async () => { delegated += 1; return 'allowed-once' })
+  const outcome = await harness.handlers.get('approval/request')(item.value, async () => { delegated += 1; return 'rejected' })
   assert.equal(outcome, 'allowed-once')
-  assert.equal(delegated, 1)
+  assert.equal(delegated, 0)
 })
 
-test('auto-review allow short-circuits the human answerer', async () => {
+test('sandbox allow short-circuits the human answerer', async () => {
   const harness = makeContext()
   const item = request()
   let delegated = 0
-  const outcome = await harness.handler()(item.value, async () => { delegated += 1; return 'rejected' })
+  const outcome = await harness.handlers.get('approval/request')(item.value, async () => { delegated += 1; return 'rejected' })
   assert.equal(outcome, 'allowed-once')
   assert.equal(delegated, 0)
   assert.equal(item.notices.length, 0)
 })
 
-test('auto-review denial injects only an enum-based notice', async () => {
+test('Guardian denial injects only enum-based metadata', async () => {
   const harness = makeContext({ response: '{"risk_level":"high","user_authorization":"unknown","outcome":"deny","rationale":"command contains secret ABC"}' })
   const item = request()
-  const outcome = await harness.handler()(item.value, async () => 'allowed-once')
+  const outcome = await harness.handlers.get('approval/request')(item.value, async () => 'allowed-once')
   assert.equal(outcome, 'rejected')
   assert.equal(item.notices.length, 1)
   assert.match(item.notices[0].content[0].text, /risk: high, authorization: unknown/)
@@ -96,39 +100,71 @@ test('auto-review denial injects only an enum-based notice', async () => {
 })
 
 test('disposing the plugin aborts and drains an active review', async () => {
-  let handler
-  let dispose
-  const ctx = {
-    llm: {
-      stream(options) {
-        return (async function* () {
-          await new Promise((resolve, reject) => options.signal.addEventListener('abort', () => reject(options.signal.reason), { once: true }))
-          yield { type: 'finish', reason: { kind: 'stop' } }
-        })()
-      },
-    },
-    permissionPresets: { current: () => 'auto-review' },
-    sandboxPolicy: { resolve: () => ({ mode: 'read-only', workspaceRoot: '/workspace' }) },
-    logger: { info() {} },
-    effect(installer) { dispose = installer() },
-    inject() {},
-    on(_name, callback) { handler = callback },
-  }
-  apply(ctx, { provider: 'p', model: 'm' })
+  const harness = makeContext()
+  harness.ctx.llm.stream = options => (async function* () {
+    await new Promise((resolve, reject) => options.signal.addEventListener('abort', () => reject(options.signal.reason), { once: true }))
+    yield { type: 'finish', reason: { kind: 'stop' } }
+  })()
   const item = request()
-  const pending = handler(item.value, async () => 'allowed-once')
-  await dispose()
+  const pending = harness.handlers.get('approval/request')(item.value, async () => 'allowed-once')
+  await harness.disposers[0]()
   assert.equal(await pending, 'cancelled')
   assert.equal(item.notices.length, 0)
 })
 
-test('missing exact action identity fails closed without delegation', async () => {
+test('missing exact sandbox action identity fails closed without delegation', async () => {
   const harness = makeContext()
   const item = request()
   item.value.callId = undefined
   let delegated = 0
-  const outcome = await harness.handler()(item.value, async () => { delegated += 1; return 'allowed-once' })
+  const outcome = await harness.handlers.get('approval/request')(item.value, async () => { delegated += 1; return 'allowed-once' })
   assert.equal(outcome, 'unavailable')
   assert.equal(delegated, 0)
   assert.equal(item.notices.length, 1)
+  assert.doesNotMatch(item.notices[0].content[0].text, /callId|arguments/)
+})
+
+test('pre-execute preserves downstream denial and avoids pending approval', async () => {
+  const harness = makeContext()
+  const session = makeSession()
+  const exec = {
+    agent: { id: 'agent-1', session }, callId: 'network-1', rootCallId: 'network-1', name: 'web_search',
+    arguments: { queries: ['current docs'] }, signal: new AbortController().signal,
+  }
+  const decision = await harness.handlers.get('tools/pre-execute')(exec, async () => ({ kind: 'deny', reason: 'other policy' }))
+  assert.deepEqual(decision, { kind: 'deny', reason: 'other policy' })
+})
+
+test('proactive ask correlates exactly to its approval request', async () => {
+  const harness = makeContext()
+  const session = makeSession()
+  session.events.push({ type: 'tool/call', seq: 2, data: { callId: 'network-1', name: 'web_search', arguments: '{"queries":["current docs"]}' } })
+  const agent = { id: 'agent-1', session, inject() {} }
+  const exec = {
+    agent, callId: 'network-1', rootCallId: 'network-1', name: 'web_search',
+    arguments: { queries: ['current docs'] }, signal: new AbortController().signal,
+  }
+  const pre = await harness.handlers.get('tools/pre-execute')(exec, async () => ({ kind: 'allow' }))
+  assert.equal(pre.kind, 'ask')
+  assert.match(pre.reason, /^auto-review-target:/)
+  const outcome = await harness.handlers.get('approval/request')({
+    agent, callId: 'network-1', toolName: 'web_search', reason: pre.reason, signal: exec.signal,
+  }, async () => 'rejected')
+  assert.equal(outcome, 'allowed-once')
+  const replay = await harness.handlers.get('approval/request')({
+    agent, callId: 'network-1', toolName: 'web_search', reason: pre.reason, signal: exec.signal,
+  }, async () => 'allowed-once')
+  assert.equal(replay, 'unavailable')
+})
+
+test('sandbox retry is not proactively reviewed twice', async () => {
+  const harness = makeContext()
+  const session = makeSession()
+  const exec = {
+    agent: { id: 'agent-1', session }, callId: 'call-1', rootCallId: 'call-1', name: 'bash',
+    arguments: { command: 'curl https://example.com', sandbox_permissions: 'danger-full-access', justification: 'read public docs' },
+    signal: new AbortController().signal,
+  }
+  const decision = await harness.handlers.get('tools/pre-execute')(exec, async () => ({ kind: 'allow' }))
+  assert.deepEqual(decision, { kind: 'allow' })
 })

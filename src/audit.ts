@@ -10,36 +10,73 @@ const READ_WRITE_NOFOLLOW = constants.O_RDWR | NOFOLLOW
 const APPEND_CREATE_NOFOLLOW = constants.O_WRONLY | constants.O_APPEND | constants.O_CREAT | NOFOLLOW
 const CREATE_EXCLUSIVE_NOFOLLOW = constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | NOFOLLOW
 
-function defaultAuditPath() {
+export interface AuditConfig {
+  auditEnabled: boolean
+  auditPath?: string
+  auditMaxBytes: number
+  maxAuditRecordBytes: number
+}
+
+export interface AuditFinalRecord {
+  schemaVersion: 1
+  type: 'auto-review/final'
+  [key: string]: unknown
+}
+
+export type AuditAppendResult = Readonly<
+  | { persisted: false; disabled: true; path: null }
+  | { persisted: true; disabled: false; path: string }
+>
+
+export interface AuditWriter {
+  append(record: AuditFinalRecord, config: AuditConfig): Promise<AuditAppendResult>
+  drain(): Promise<void>
+  dispose(): Promise<void>
+}
+
+interface AuditLogger {
+  error?: (message: string) => void
+}
+
+function isNodeError(error: unknown): error is NodeJS.ErrnoException {
+  return error instanceof Error && 'code' in error
+}
+
+function isFinalRecord(value: unknown): value is AuditFinalRecord {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+    && 'schemaVersion' in value && value.schemaVersion === 1
+    && 'type' in value && value.type === 'auto-review/final'
+}
+
+function defaultAuditPath(): string {
   const root = process.env.DSH_HOME?.trim() || path.join(homedir(), '.dsh')
   return path.resolve(root, 'audit', 'auto-review.jsonl')
 }
 
-export function resolveAuditPath(config) {
+export function resolveAuditPath(config: Pick<AuditConfig, 'auditPath'>): string {
   return path.resolve(config.auditPath ?? defaultAuditPath())
 }
 
-function parseLine(buffer, subject) {
-  let text
+function parseLine(buffer: Uint8Array, subject: string): void {
+  let text: string
   try {
     text = new TextDecoder('utf-8', { fatal: true }).decode(buffer).replace(/\r$/u, '')
   } catch {
     throw new Error(`auto-review: ${subject} is not valid UTF-8`)
   }
   if (text === '') throw new Error(`auto-review: ${subject} is an empty audit line`)
-  let record
+  let record: unknown
   try {
-    record = JSON.parse(text)
+    record = JSON.parse(text) as unknown
   } catch {
     throw new Error(`auto-review: ${subject} is not valid JSON`)
   }
-  if (record === null || typeof record !== 'object' || Array.isArray(record)
-    || record.schemaVersion !== 1 || record.type !== 'auto-review/final') {
+  if (!isFinalRecord(record)) {
     throw new Error(`auto-review: ${subject} does not use the supported final-record schema`)
   }
 }
 
-async function syncDirectory(directory) {
+async function syncDirectory(directory: string): Promise<void> {
   const handle = await open(directory, 'r')
   try {
     await handle.sync()
@@ -48,7 +85,7 @@ async function syncDirectory(directory) {
   }
 }
 
-async function preparePath(filePath) {
+async function preparePath(filePath: string): Promise<void> {
   const directory = path.dirname(filePath)
   await mkdir(directory, { recursive: true, mode: 0o700 })
   const directoryInfo = await lstat(directory)
@@ -58,17 +95,17 @@ async function preparePath(filePath) {
     const info = await lstat(filePath)
     if (info.isSymbolicLink()) throw new Error('auto-review: audit path must not be a symbolic link')
     if (!info.isFile()) throw new Error('auto-review: audit path must be a regular file')
-  } catch (error) {
-    if (error?.code !== 'ENOENT') throw error
+  } catch (error: unknown) {
+    if (!isNodeError(error) || error.code !== 'ENOENT') throw error
   }
 }
 
-async function validateAndRepair(filePath, maxRecordBytes) {
+async function validateAndRepair(filePath: string, maxRecordBytes: number): Promise<void> {
   let handle
   try {
     handle = await open(filePath, READ_WRITE_NOFOLLOW)
-  } catch (error) {
-    if (error?.code === 'ENOENT') return
+  } catch (error: unknown) {
+    if (isNodeError(error) && error.code === 'ENOENT') return
     throw error
   }
   try {
@@ -86,7 +123,7 @@ async function validateAndRepair(filePath, maxRecordBytes) {
       if (read.bytesRead === 0) throw new Error('auto-review: audit file changed while being validated')
       position += read.bytesRead
       pending = Buffer.concat([pending, chunk.subarray(0, read.bytesRead)])
-      let lf
+      let lf: number
       while ((lf = pending.indexOf(0x0a)) >= 0) {
         const line = pending.subarray(0, lf)
         lineNumber += 1
@@ -132,34 +169,33 @@ async function validateAndRepair(filePath, maxRecordBytes) {
   }
 }
 
-async function rotateIfNeeded(filePath, incomingBytes, maxBytes) {
+async function rotateIfNeeded(filePath: string, incomingBytes: number, maxBytes: number): Promise<boolean> {
   let current = 0
   try {
     current = (await stat(filePath)).size
-  } catch (error) {
-    if (error?.code !== 'ENOENT') throw error
+  } catch (error: unknown) {
+    if (!isNodeError(error) || error.code !== 'ENOENT') throw error
   }
   if (current + incomingBytes <= maxBytes) return false
   const backup = `${filePath}.1`
   await rm(backup, { force: true })
   try {
     await rename(filePath, backup)
-  } catch (error) {
-    if (error?.code !== 'ENOENT') throw error
+  } catch (error: unknown) {
+    if (!isNodeError(error) || error.code !== 'ENOENT') throw error
   }
   return true
 }
 
-export function createAuditWriter({ logger } = {}) {
-  let queue = Promise.resolve()
-  const prepared = new Set()
+export function createAuditWriter({ logger }: { logger?: AuditLogger } = {}): AuditWriter {
+  let queue: Promise<void> = Promise.resolve()
+  const prepared = new Set<string>()
   let disposed = false
-  let poisoned
+  let poisoned: AggregateError | undefined
 
-  async function appendNow(record, config) {
+  async function appendNow(record: AuditFinalRecord, config: AuditConfig): Promise<AuditAppendResult> {
     if (!config.auditEnabled) return Object.freeze({ persisted: false, disabled: true, path: null })
-    const serialized = JSON.stringify(record)
-    const line = `${serialized}\n`
+    const line = `${JSON.stringify(record)}\n`
     const bytes = Buffer.byteLength(line, 'utf8')
     if (bytes > config.maxAuditRecordBytes) {
       throw new Error(`auto-review: audit record is ${bytes} bytes, above maxAuditRecordBytes ${config.maxAuditRecordBytes}`)
@@ -180,12 +216,12 @@ export function createAuditWriter({ logger } = {}) {
       throw new Error('auto-review: audit descriptor must reference a regular file')
     }
     const before = descriptorInfo.size
-    let writeError
+    let writeError: unknown
     try {
       const written = await handle.write(line)
       if (written.bytesWritten !== bytes) throw new Error(`auto-review: partial audit write ${written.bytesWritten}/${bytes}`)
       await handle.sync()
-    } catch (error) {
+    } catch (error: unknown) {
       writeError = error
     } finally {
       await handle.close()
@@ -199,7 +235,7 @@ export function createAuditWriter({ logger } = {}) {
         } finally {
           await rollback.close()
         }
-      } catch (rollbackError) {
+      } catch (rollbackError: unknown) {
         throw new AggregateError([writeError, rollbackError], 'auto-review: audit append and rollback both failed')
       }
       throw writeError
@@ -212,13 +248,16 @@ export function createAuditWriter({ logger } = {}) {
     append(record, config) {
       if (disposed) return Promise.reject(new Error('auto-review: audit writer is disposed'))
       if (poisoned !== undefined) return Promise.reject(poisoned)
-      const operation = queue.then(() => appendNow(record, config)).catch((error) => {
+      const operation = queue.then(() => appendNow(record, config)).catch((error: unknown) => {
         if (error instanceof AggregateError) poisoned = error
         throw error
       })
-      queue = operation.catch((error) => {
-        logger?.error?.(`auto-review audit write failed: ${error instanceof Error ? error.message : String(error)}`)
-      })
+      queue = operation.then(
+        () => undefined,
+        (error: unknown) => {
+          logger?.error?.(`auto-review audit write failed: ${error instanceof Error ? error.message : String(error)}`)
+        },
+      )
       return operation
     },
     async drain() {

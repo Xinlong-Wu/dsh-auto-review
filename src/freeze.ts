@@ -1,6 +1,6 @@
-export function deepFreeze(value) {
-  const seen = new WeakSet()
-  const pending = [value]
+export function deepFreeze<T>(value: T): T {
+  const seen = new WeakSet<object>()
+  const pending: unknown[] = [value]
   while (pending.length > 0) {
     const item = pending.pop()
     if (item === null || typeof item !== 'object' || item instanceof AbortSignal || seen.has(item)) continue

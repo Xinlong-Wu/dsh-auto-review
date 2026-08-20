@@ -6,11 +6,28 @@ const INTERPRETERS = new Set(['node', 'python', 'python3', 'ruby', 'perl', 'php'
 const FILE_READERS = new Set(['ls', 'stat', 'cat', 'head', 'tail', 'wc', 'grep'])
 const SAFE_GIT = new Set(['status', 'log', 'show', 'rev-parse'])
 
-function tokenizeSimple(command) {
+type ReaderName = 'ls' | 'stat' | 'cat' | 'head' | 'tail' | 'wc' | 'grep'
+
+export interface NetworkTarget {
+  readonly host: string
+  readonly protocol: string
+  readonly port: number
+  readonly hasUserInfo: boolean
+  readonly hasQuery: boolean
+}
+
+export interface ShellClassification {
+  readonly readonly: boolean
+  readonly reason: string
+  readonly pathOperands?: readonly string[]
+  readonly network?: readonly NetworkTarget[]
+}
+
+function tokenizeSimple(command: unknown): string[] | undefined {
   if (typeof command !== 'string' || command.trim() === '') return undefined
-  const tokens = []
+  const tokens: string[] = []
   let token = ''
-  let quote
+  let quote: string | undefined
   let escaped = false
   for (const char of command.trim()) {
     if (escaped) {
@@ -46,11 +63,11 @@ function tokenizeSimple(command) {
   return tokens.length === 0 ? undefined : tokens
 }
 
-function commandName(token) {
+function commandName(token: string): string {
   return path.basename(token).toLowerCase()
 }
 
-function pathInsideWorkspace(candidate, cwd, workspaceRoot) {
+function pathInsideWorkspace(candidate: string, cwd: string, workspaceRoot: string): boolean {
   if (candidate === '-' || candidate === '') return true
   if (candidate.includes('\0')) return false
   const resolved = path.resolve(cwd, candidate)
@@ -58,8 +75,8 @@ function pathInsideWorkspace(candidate, cwd, workspaceRoot) {
   return relative === '' || (!relative.startsWith(`..${path.sep}`) && relative !== '..' && !path.isAbsolute(relative))
 }
 
-function grepOperands(args) {
-  const operands = []
+function grepOperands(args: readonly string[]): string[] {
+  const operands: string[] = []
   let patternProvided = false
   let positionalPatternSeen = false
   for (let index = 0; index < args.length; index += 1) {
@@ -83,7 +100,7 @@ function grepOperands(args) {
   return operands
 }
 
-function operandCandidates(name, args) {
+function operandCandidates(name: string, args: readonly string[]): string[] {
   if (name === 'head' || name === 'tail') {
     return args.filter((arg, index) => {
       if (arg.startsWith('-')) return false
@@ -101,7 +118,7 @@ function operandCandidates(name, args) {
   return args.filter(arg => !arg.startsWith('-'))
 }
 
-function safeGit(args) {
+function safeGit(args: readonly string[]): boolean {
   const subcommand = args.find(arg => !arg.startsWith('-'))
   if (subcommand === undefined) return false
   if (args.some(arg => arg === '-c' || arg === '-p' || arg === '--paginate' || arg === '--ext-diff' || arg === '--textconv'
@@ -117,8 +134,8 @@ function safeGit(args) {
   return false
 }
 
-function safeReaderOptions(name, args) {
-  const compact = {
+function safeReaderOptions(name: ReaderName, args: readonly string[]): boolean {
+  const compact = ({
     ls: 'aAlh1dF',
     stat: 'Lft',
     cat: 'AbEnstTuv',
@@ -126,8 +143,8 @@ function safeReaderOptions(name, args) {
     tail: 'qv',
     wc: 'clmwL',
     grep: 'nHhivwxFEGPsqclLoa',
-  }[name]
-  const long = {
+  } satisfies Record<ReaderName, string>)[name]
+  const long = ({
     ls: new Set(['--all', '--almost-all', '--human-readable', '--directory', '--classify', '--color=auto', '--color=never']),
     stat: new Set(['--dereference', '--file-system', '--terse']),
     cat: new Set(['--show-all', '--number-nonblank', '--show-ends', '--number', '--squeeze-blank', '--show-tabs', '--show-nonprinting']),
@@ -135,7 +152,7 @@ function safeReaderOptions(name, args) {
     tail: new Set(['--quiet', '--silent', '--verbose']),
     wc: new Set(['--bytes', '--chars', '--lines', '--max-line-length', '--words']),
     grep: new Set(['--line-number', '--with-filename', '--no-filename', '--ignore-case', '--invert-match', '--word-regexp', '--line-regexp', '--fixed-strings', '--extended-regexp', '--basic-regexp', '--perl-regexp', '--no-messages', '--quiet', '--silent', '--count', '--files-with-matches', '--files-without-match', '--only-matching', '--text', '--binary-files=without-match', '--color=never']),
-  }[name]
+  } satisfies Record<ReaderName, ReadonlySet<string>>)[name]
   for (let index = 0; index < args.length; index += 1) {
     const arg = args[index]
     if (arg === '--') break
@@ -167,10 +184,10 @@ function safeReaderOptions(name, args) {
   return true
 }
 
-export function classifyShellCommand(command, { cwd, workspaceRoot }) {
+export function classifyShellCommand(command: unknown, { cwd, workspaceRoot }: { cwd: string; workspaceRoot: string }): ShellClassification {
   const tokens = tokenizeSimple(command)
   if (tokens === undefined) return Object.freeze({ readonly: false, reason: 'complex-or-unparseable-shell' })
-  const executable = tokens[0]
+  const executable = tokens[0] as string
   const name = commandName(executable)
   const normalizedExecutable = executable.replaceAll('\\', '/')
   if (normalizedExecutable.includes('/')
@@ -190,13 +207,13 @@ export function classifyShellCommand(command, { cwd, workspaceRoot }) {
     return Object.freeze({ readonly: pathInsideWorkspace('.', cwd, workspaceRoot) && safeGit(args), reason: 'git-readonly-policy', pathOperands: ['.'] })
   }
   if (!FILE_READERS.has(name)) return Object.freeze({ readonly: false, reason: 'command-not-readonly-allowlisted' })
-  if (!safeReaderOptions(name, args)) return Object.freeze({ readonly: false, reason: 'reader-option-not-readonly-allowlisted' })
+  if (!safeReaderOptions(name as ReaderName, args)) return Object.freeze({ readonly: false, reason: 'reader-option-not-readonly-allowlisted' })
   const operands = operandCandidates(name, args)
   const readonly = operands.every(candidate => pathInsideWorkspace(candidate, cwd, workspaceRoot))
   return Object.freeze({ readonly, reason: readonly ? 'workspace-readonly-command' : 'path-outside-workspace', pathOperands: operands })
 }
 
-function collectStrings(value, output, depth = 0) {
+function collectStrings(value: unknown, output: string[], depth = 0): void {
   if (depth > 5 || output.length >= 100) return
   if (typeof value === 'string') {
     output.push(value)
@@ -211,11 +228,11 @@ function collectStrings(value, output, depth = 0) {
   }
 }
 
-export function extractNetworkTargets(input) {
-  const strings = []
+export function extractNetworkTargets(input: unknown): readonly NetworkTarget[] {
+  const strings: string[] = []
   collectStrings(input, strings)
-  const targets = []
-  const seen = new Set()
+  const targets: NetworkTarget[] = []
+  const seen = new Set<string>()
   const urlPattern = /\bhttps?:\/\/[^\s"'<>]+/giu
   for (const text of strings) {
     for (const matched of text.matchAll(urlPattern)) {
@@ -241,6 +258,6 @@ export function extractNetworkTargets(input) {
   return Object.freeze(targets)
 }
 
-export function isWorkspacePath(candidate, cwd, workspaceRoot) {
+export function isWorkspacePath(candidate: unknown, cwd: string, workspaceRoot: string): boolean {
   return typeof candidate === 'string' && pathInsideWorkspace(candidate, cwd, workspaceRoot)
 }

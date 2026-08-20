@@ -2,6 +2,68 @@ import z from '@deepseek-ai/schemastery'
 
 export const SETTINGS_NAMESPACE = 'auto-review'
 
+export type ManualOverridePolicy = 'denied-and-unavailable' | 'denied-only' | 'never'
+export type AuditDetail = 'summary' | 'full'
+
+export interface ConfigInput {
+  provider?: unknown
+  model?: unknown
+  timeoutMs?: unknown
+  maxOutputTokens?: unknown
+  maxEvidenceBytes?: unknown
+  maxActionBytes?: unknown
+  maxTranscriptEntries?: unknown
+  maxEntryBytes?: unknown
+  reviewShell?: unknown
+  reviewNetwork?: unknown
+  reviewMcp?: unknown
+  reviewGenericApproval?: unknown
+  manualOverride?: unknown
+  auditEnabled?: unknown
+  auditPath?: unknown
+  auditDetail?: unknown
+  auditMaxBytes?: unknown
+  maxAuditRecordBytes?: unknown
+}
+
+export interface ResolvedConfig {
+  readonly provider?: string
+  readonly model?: string
+  readonly timeoutMs: number
+  readonly maxOutputTokens: number
+  readonly maxEvidenceBytes: number
+  readonly maxActionBytes: number
+  readonly maxTranscriptEntries: number
+  readonly maxEntryBytes: number
+  readonly reviewShell: boolean
+  readonly reviewNetwork: boolean
+  readonly reviewMcp: boolean
+  readonly reviewGenericApproval: boolean
+  readonly manualOverride: ManualOverridePolicy
+  readonly auditEnabled: boolean
+  readonly auditPath?: string
+  readonly auditDetail: AuditDetail
+  readonly auditMaxBytes: number
+  readonly maxAuditRecordBytes: number
+}
+
+export interface SettingsValue extends Omit<ResolvedConfig, 'provider' | 'model'> {
+  readonly route?: Readonly<{ provider: string; model: string }>
+}
+
+export interface ConfigController {
+  get(): ResolvedConfig
+  base(): ResolvedConfig
+  claim(value: ConfigInput): {
+    update(next: ConfigInput): void
+    release(): void
+  }
+}
+
+export interface RouteSession {
+  requestHeader?: () => { config?: { provider?: unknown; model?: unknown } } | undefined
+}
+
 export const DEFAULT_CONFIG = Object.freeze({
   timeoutMs: 30_000,
   maxOutputTokens: 600,
@@ -18,7 +80,7 @@ export const DEFAULT_CONFIG = Object.freeze({
   auditDetail: 'summary',
   auditMaxBytes: 16 * 1024 * 1024,
   maxAuditRecordBytes: 256 * 1024,
-})
+} as const)
 
 const numericConfigSchema = {
   timeoutMs: z.number().step(1).min(1).max(120_000).default(DEFAULT_CONFIG.timeoutMs),
@@ -50,15 +112,12 @@ export const Config = z.object({
 })
 
 export const SettingsConfig = z.object({
-  route: z.object({
-    provider: z.string().required(),
-    model: z.string().required(),
-  }),
+  route: z.object({ provider: z.string().required(), model: z.string().required() }),
   ...numericConfigSchema,
   ...policyConfigSchema,
 })
 
-function optionalNonEmpty(value, field) {
+function optionalNonEmpty(value: unknown, field: string): string | undefined {
   if (value === undefined) return undefined
   if (typeof value !== 'string' || value.trim() === '') {
     throw new TypeError(`auto-review: ${field} must be a non-empty string when configured`)
@@ -66,33 +125,35 @@ function optionalNonEmpty(value, field) {
   return value.trim()
 }
 
-function integerInRange(value, field, minimum, maximum) {
-  if (!Number.isSafeInteger(value) || value < minimum || value > maximum) {
+function integerInRange(value: unknown, field: string, minimum: number, maximum: number): number {
+  if (!Number.isSafeInteger(value) || (value as number) < minimum || (value as number) > maximum) {
     throw new TypeError(`auto-review: ${field} must be an integer from ${minimum} through ${maximum}`)
   }
-  return value
+  return value as number
 }
 
-function booleanValue(value, field, fallback) {
+function booleanValue(value: unknown, field: string, fallback: boolean): boolean {
   const resolved = value ?? fallback
   if (typeof resolved !== 'boolean') throw new TypeError(`auto-review: ${field} must be a boolean`)
   return resolved
 }
 
-function enumValue(value, field, allowed, fallback) {
+function enumValue<const T extends string>(value: unknown, field: string, allowed: readonly T[], fallback: T): T {
   const resolved = value ?? fallback
-  if (!allowed.includes(resolved)) throw new TypeError(`auto-review: ${field} must be one of ${allowed.join(', ')}`)
-  return resolved
+  if (typeof resolved !== 'string' || !allowed.includes(resolved as T)) {
+    throw new TypeError(`auto-review: ${field} must be one of ${allowed.join(', ')}`)
+  }
+  return resolved as T
 }
 
-export function resolveConfig(input = {}) {
+export function resolveConfig(input: ConfigInput = {}): ResolvedConfig {
   const provider = optionalNonEmpty(input.provider, 'provider')
   const model = optionalNonEmpty(input.model, 'model')
   const auditPath = optionalNonEmpty(input.auditPath, 'auditPath')
   if ((provider === undefined) !== (model === undefined)) {
     throw new TypeError('auto-review: provider and model must be configured together')
   }
-  const resolved = {
+  const resolved: ResolvedConfig = {
     ...(provider === undefined ? {} : { provider, model }),
     ...(auditPath === undefined ? {} : { auditPath }),
     timeoutMs: integerInRange(input.timeoutMs ?? DEFAULT_CONFIG.timeoutMs, 'timeoutMs', 1, 120_000),
@@ -111,20 +172,14 @@ export function resolveConfig(input = {}) {
     auditEnabled: booleanValue(input.auditEnabled, 'auditEnabled', DEFAULT_CONFIG.auditEnabled),
     auditDetail: enumValue(input.auditDetail, 'auditDetail', ['summary', 'full'], DEFAULT_CONFIG.auditDetail),
   }
-  if (resolved.maxActionBytes > resolved.maxEvidenceBytes) {
-    throw new TypeError('auto-review: maxActionBytes cannot exceed maxEvidenceBytes')
-  }
-  if (resolved.maxAuditRecordBytes > resolved.auditMaxBytes) {
-    throw new TypeError('auto-review: maxAuditRecordBytes cannot exceed auditMaxBytes')
-  }
+  if (resolved.maxActionBytes > resolved.maxEvidenceBytes) throw new TypeError('auto-review: maxActionBytes cannot exceed maxEvidenceBytes')
+  if (resolved.maxAuditRecordBytes > resolved.auditMaxBytes) throw new TypeError('auto-review: maxAuditRecordBytes cannot exceed auditMaxBytes')
   return Object.freeze(resolved)
 }
 
-export function configToSettings(config) {
+export function configToSettings(config: ResolvedConfig): SettingsValue {
   return Object.freeze({
-    ...(config.provider === undefined ? {} : {
-      route: Object.freeze({ provider: config.provider, model: config.model }),
-    }),
+    ...(config.provider === undefined ? {} : { route: Object.freeze({ provider: config.provider, model: config.model as string }) }),
     ...(config.auditPath === undefined ? {} : { auditPath: config.auditPath }),
     timeoutMs: config.timeoutMs,
     maxOutputTokens: config.maxOutputTokens,
@@ -144,12 +199,9 @@ export function configToSettings(config) {
   })
 }
 
-export function settingsToConfig(settings) {
+export function settingsToConfig(settings: SettingsValue): ResolvedConfig {
   return resolveConfig({
-    ...(settings.route === undefined ? {} : {
-      provider: settings.route.provider,
-      model: settings.route.model,
-    }),
+    ...(settings.route === undefined ? {} : { provider: settings.route.provider, model: settings.route.model }),
     auditPath: settings.auditPath,
     timeoutMs: settings.timeoutMs,
     maxOutputTokens: settings.maxOutputTokens,
@@ -169,11 +221,11 @@ export function settingsToConfig(settings) {
   })
 }
 
-export function validateResolvedSettings(value) {
+export function validateResolvedSettings(value: SettingsValue): void {
   settingsToConfig(value)
 }
 
-export function createConfigController(baseInput = {}) {
+export function createConfigController(baseInput: ConfigInput = {}): ConfigController {
   const base = resolveConfig(baseInput)
   let current = base
   let owner = 0
@@ -198,10 +250,8 @@ export function createConfigController(baseInput = {}) {
   }
 }
 
-export function resolveReviewRoute(config, session) {
-  if (config.provider !== undefined && config.model !== undefined) {
-    return { provider: config.provider, model: config.model }
-  }
+export function resolveReviewRoute(config: ResolvedConfig, session: RouteSession): { provider: string; model: string } {
+  if (config.provider !== undefined && config.model !== undefined) return { provider: config.provider, model: config.model }
   const routed = session.requestHeader?.()?.config
   if (routed === undefined || typeof routed.provider !== 'string' || routed.provider.length === 0
     || typeof routed.model !== 'string' || routed.model.length === 0) {

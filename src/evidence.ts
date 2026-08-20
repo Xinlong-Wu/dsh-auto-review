@@ -1,9 +1,11 @@
 import { Buffer } from 'node:buffer'
 import type { ResolvedConfig } from './config.js'
 import type { ReviewTarget, SandboxPolicyLike } from './targets.js'
+import type { Session } from '@deepseek-ai/dsh-session'
+import type {} from '@deepseek-ai/dsh-tools'
 
-export interface SessionEvent { readonly type: string; readonly seq: number; readonly data: Record<string, unknown> }
-export interface EvidenceSession { readonly id: string; readonly header?: { readonly cwd?: string }; readonly events: readonly SessionEvent[] }
+export interface SessionEvent { readonly type: string; readonly seq: number; readonly data: object }
+export type EvidenceSession = Session
 export interface EvidenceRequest { readonly callId?: string; readonly toolName: string; readonly reason?: string }
 export interface PlannedAction {
   readonly seq: number; readonly source: 'tool/call' | 'tool/code-dispatch-start'; readonly tool: string
@@ -17,7 +19,7 @@ export interface ReviewEvidence {
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> { return typeof value === 'object' && value !== null && !Array.isArray(value) }
-function stringValue(record: Record<string, unknown>, key: string): string | undefined { const value = record[key]; return typeof value === 'string' ? value : undefined }
+function stringValue(record: object, key: string): string | undefined { const value = (record as Record<string, unknown>)[key]; return typeof value === 'string' ? value : undefined }
 export function utf8Bytes(value: string): number { return Buffer.byteLength(value, 'utf8') }
 export function truncateUtf8(value: string, maxBytes: number): { text: string; truncated: boolean } {
   if (utf8Bytes(value) <= maxBytes) return { text: value, truncated: false }
@@ -46,17 +48,18 @@ export function findPlannedAction(session: EvidenceSession, request: EvidenceReq
   if (typeof request.callId !== 'string' || request.callId.length === 0) { if (!required) return undefined; throw new Error('auto-review: approval request has no callId') }
   const matches: PlannedAction[] = []
   for (const event of session.events) {
-    if (event.type === 'tool/call' && event.data.callId === request.callId) {
-      const rawArguments = stringValue(event.data, 'arguments'); if (rawArguments === undefined) throw new Error('auto-review: logged tool arguments are not valid JSON')
+    const data = event.data as Record<string, unknown>
+    if (event.type === 'tool/call' && data.callId === request.callId) {
+      const rawArguments = stringValue(data, 'arguments'); if (rawArguments === undefined) throw new Error('auto-review: logged tool arguments are not valid JSON')
       let argumentsValue: unknown
       try { argumentsValue = JSON.parse(rawArguments) as unknown } catch { throw new Error('auto-review: logged tool arguments are not valid JSON') }
-      const name = stringValue(event.data, 'name'); const callId = stringValue(event.data, 'callId'); if (name === undefined || callId === undefined) continue
+      const name = stringValue(data, 'name'); const callId = stringValue(data, 'callId'); if (name === undefined || callId === undefined) continue
       matches.push({ seq: event.seq, source: 'tool/call', tool: name, call_id: callId, root_call_id: callId, arguments: argumentsValue })
-    } else if (event.type === 'tool/code-dispatch-start' && event.data.subCallId === request.callId) {
-      const name = stringValue(event.data, 'name'); const subCallId = stringValue(event.data, 'subCallId')
-      const rootCallId = stringValue(event.data, 'rootCallId'); const parentCallId = stringValue(event.data, 'parentCallId')
+    } else if (event.type === 'tool/code-dispatch-start' && data.subCallId === request.callId) {
+      const name = stringValue(data, 'name'); const subCallId = stringValue(data, 'subCallId')
+      const rootCallId = stringValue(data, 'rootCallId'); const parentCallId = stringValue(data, 'parentCallId')
       if (name === undefined || subCallId === undefined || rootCallId === undefined || parentCallId === undefined) continue
-      matches.push({ seq: event.seq, source: 'tool/code-dispatch-start', tool: name, call_id: subCallId, root_call_id: rootCallId, parent_call_id: parentCallId, arguments: event.data.arguments })
+      matches.push({ seq: event.seq, source: 'tool/code-dispatch-start', tool: name, call_id: subCallId, root_call_id: rootCallId, parent_call_id: parentCallId, arguments: data.arguments })
     }
   }
   if (matches.length !== 1) { if (!required && matches.length === 0) return undefined; throw new Error(`auto-review: expected one logged action for ${request.callId}, found ${matches.length}`) }
@@ -67,36 +70,39 @@ export function findPlannedAction(session: EvidenceSession, request: EvidenceReq
 function trustedUserEntries(events: readonly SessionEvent[], maxEntryBytes: number): Array<Record<string, unknown>> {
   const entries: Array<Record<string, unknown>> = []
   for (const event of events) {
-    const source = isRecord(event.data.source) ? event.data.source : undefined
-    if (event.type !== 'user/message' || source?.kind !== 'user') continue
-    const summary = contentSummary(event.data.content, maxEntryBytes)
+    if (event.type !== 'user/message') continue
+    const data = event.data as Record<string, unknown>
+    const source = isRecord(data.source) ? data.source : undefined
+    if (source?.kind !== 'user') continue
+    const summary = contentSummary(data.content, maxEntryBytes)
     entries.push({ seq: event.seq, text: summary.text, ...(summary.truncated ? { truncated: true } : {}) })
   }
   return entries
 }
 function untrustedEntry(event: SessionEvent, maxEntryBytes: number): Record<string, unknown> | undefined {
+  const data = event.data as Record<string, unknown>
   if (event.type === 'assistant/message') {
-    const message = isRecord(event.data.message) ? event.data.message : {}; const summary = contentSummary(message.content, maxEntryBytes)
+    const message = isRecord(data.message) ? data.message : {}; const summary = contentSummary(message.content, maxEntryBytes)
     return { seq: event.seq, kind: 'assistant', content: summary.text, ...(summary.truncated ? { truncated: true } : {}) }
   }
   if (event.type === 'tool/call') {
-    const summary = truncateUtf8(stringValue(event.data, 'arguments') ?? '', maxEntryBytes)
-    return { seq: event.seq, kind: 'tool-call', tool: event.data.name, call_id: event.data.callId, arguments: summary.text, ...(summary.truncated ? { truncated: true } : {}) }
+    const summary = truncateUtf8(stringValue(data, 'arguments') ?? '', maxEntryBytes)
+    return { seq: event.seq, kind: 'tool-call', tool: data.name, call_id: data.callId, arguments: summary.text, ...(summary.truncated ? { truncated: true } : {}) }
   }
   if (event.type === 'tool/code-dispatch-start') {
-    const summary = truncateUtf8(JSON.stringify(event.data.arguments), maxEntryBytes)
-    return { seq: event.seq, kind: 'tool-code-dispatch', tool: event.data.name, call_id: event.data.subCallId, arguments: summary.text, ...(summary.truncated ? { truncated: true } : {}) }
+    const summary = truncateUtf8(JSON.stringify(data.arguments), maxEntryBytes)
+    return { seq: event.seq, kind: 'tool-code-dispatch', tool: data.name, call_id: data.subCallId, arguments: summary.text, ...(summary.truncated ? { truncated: true } : {}) }
   }
   if (event.type === 'tool/result') {
-    const message = isRecord(event.data.message) ? event.data.message : {}; const source = isRecord(message.source) ? message.source : {}
+    const message = isRecord(data.message) ? data.message : {}; const source = isRecord(message.source) ? message.source : {}
     const content = Array.isArray(message.content) ? message.content : []; const first = isRecord(content[0]) ? content[0] : {}
-    const error = isRecord(event.data.error) ? event.data.error : undefined
+    const error = isRecord(data.error) ? data.error : undefined
     return { seq: event.seq, kind: 'tool-result-status', call_id: source.callId, is_error: first.isError === true,
       ...(error === undefined ? {} : { error: { name: error.name, code: error.code } }), content: '[tool output omitted]' }
   }
   if (event.type === 'user/message') {
-    const source = isRecord(event.data.source) ? event.data.source : undefined; if (source?.kind === 'user') return undefined
-    const summary = contentSummary(event.data.content, maxEntryBytes)
+    const source = isRecord(data.source) ? data.source : undefined; if (source?.kind === 'user') return undefined
+    const summary = contentSummary(data.content, maxEntryBytes)
     return { seq: event.seq, kind: 'plugin-or-context', source: source?.kind ?? 'unknown', content: summary.text, ...(summary.truncated ? { truncated: true } : {}) }
   }
   return undefined

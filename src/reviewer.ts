@@ -1,4 +1,6 @@
 import { randomUUID } from 'node:crypto'
+import { MessageId, type GenerateOptions, type UserMessage } from '@deepseek-ai/dsh-llm'
+import type { Session } from '@deepseek-ai/dsh-session'
 import { parseAndEnforceDecision } from './decision.js'
 import type { EnforcedDecision } from './decision.js'
 import { REVIEW_SYSTEM_PROMPT, reviewUserPrompt } from './prompt.js'
@@ -15,8 +17,8 @@ interface StreamChunk {
   readonly block?: { readonly type: string; readonly text?: string }
   readonly reason?: FinishReason
 }
-export interface LlmLike { stream(input: Record<string, unknown>): AsyncIterable<StreamChunk> }
-interface ReviewSession extends RouteSession { readonly id: string }
+export interface LlmLike { stream(input: GenerateOptions): AsyncIterable<StreamChunk> }
+type ReviewSession = RouteSession & Pick<Session, 'id'>
 interface PartialBlock { type: string; text: string; closed?: boolean }
 export type GuardianStatus = 'approved' | 'denied' | 'timedOut' | 'aborted' | 'failed'
 export type GuardianResult = Readonly<{
@@ -28,9 +30,9 @@ export type GuardianResult = Readonly<{
   error?: string
 }>
 
-function createReviewMessage(evidence: unknown) {
+function createReviewMessage(evidence: unknown): UserMessage {
   return deepFreeze({
-    id: `auto-review-${randomUUID()}`, role: 'user', content: [{ type: 'text', text: reviewUserPrompt(evidence) }],
+    id: MessageId(`auto-review-${randomUUID()}`), role: 'user', content: [{ type: 'text', text: reviewUserPrompt(evidence) }],
     source: { kind: 'plugin', plugin: 'dsh-auto-review' },
   })
 }

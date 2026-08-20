@@ -1,6 +1,7 @@
 import z from '@deepseek-ai/schemastery'
+import { settingsNamespace } from '@deepseek-ai/dsh-settings'
 
-export const SETTINGS_NAMESPACE = 'auto-review'
+export const SETTINGS_NAMESPACE = settingsNamespace('auto-review')
 
 export type ManualOverridePolicy = 'denied-and-unavailable' | 'denied-only' | 'never'
 export type AuditDetail = 'summary' | 'full'

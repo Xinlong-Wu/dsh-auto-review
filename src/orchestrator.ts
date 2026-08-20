@@ -1,4 +1,6 @@
 import { randomUUID } from 'node:crypto'
+import type { Agent } from '@deepseek-ai/dsh-agent'
+import type { UserQuestionService } from '@deepseek-ai/dsh-user-questions'
 import { buildEvidence } from './evidence.js'
 import type { EvidenceRequest, EvidenceSession } from './evidence.js'
 import { reviewEvidence } from './reviewer.js'
@@ -18,14 +20,14 @@ export interface GuardianView {
   readonly rationale: string | null; readonly policyReason: string | null; readonly failure: string | null
   readonly provider: string | null; readonly model: string | null
 }
-interface ReviewRequest extends EvidenceRequest { readonly agent: { readonly session: EvidenceSession }; readonly signal?: AbortSignal }
+interface ReviewRequest extends EvidenceRequest { readonly agent: Agent; readonly signal?: AbortSignal }
 interface ReviewContext {
   readonly llm: LlmLike
   readonly sandboxPolicy: { resolve(input: { session: EvidenceSession }): SandboxPolicyLike }
-  readonly events?: { dispatch?: (mode: 'emit', args: readonly [string, unknown]) => Array<(payload: unknown) => unknown> }
+  readonly events?: { dispatch?: (mode: 'emit', args: [string, unknown]) => Array<(payload: unknown) => unknown> }
   readonly logger?: { warn?: (message: string) => void }
 }
-interface UserQuestionsLike { ask(input: { agent: unknown; signal: AbortSignal; questions: readonly Record<string, unknown>[] }): Promise<{ answers: readonly { id: string; selected: readonly string[]; custom?: string }[] }> }
+type UserQuestionsLike = Pick<UserQuestionService, 'ask'>
 type ManualState = ManualOverrideResult | Readonly<{ requested: false; outcome: 'not-needed' }>
 type AuditStatus = AuditAppendResult | Readonly<{ persisted: false; disabled: false; path: null }>
 export interface OrchestrationResult {

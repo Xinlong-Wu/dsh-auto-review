@@ -1,5 +1,7 @@
 import type { ManualOverridePolicy, ResolvedConfig } from './config.js'
 import type { ReviewTarget } from './targets.js'
+import type { Agent } from '@deepseek-ai/dsh-agent'
+import type { UserQuestionService } from '@deepseek-ai/dsh-user-questions'
 
 const APPROVE = '仍然批准一次'
 const DENY = '保持拒绝'
@@ -8,10 +10,8 @@ type OverrideOutcome = 'missing-exact-action' | 'not-configured' | 'no-service' 
 export interface ManualOverrideResult { readonly requested: boolean; readonly outcome: OverrideOutcome }
 interface GuardianForOverride { readonly status: string; readonly rationale?: string | null; readonly failure?: string | null; readonly riskLevel?: string | null; readonly userAuthorization?: string | null }
 interface QuestionAnswer { readonly id: string; readonly selected: readonly string[]; readonly custom?: string }
-interface UserQuestionsLike {
-  ask(input: { agent: unknown; signal: AbortSignal; questions: readonly Record<string, unknown>[] }): Promise<{ answers: readonly QuestionAnswer[] }>
-}
-interface OverrideRequest { readonly agent: unknown; readonly signal?: AbortSignal }
+type UserQuestionsLike = Pick<UserQuestionService, 'ask'>
+interface OverrideRequest { readonly agent: Agent; readonly signal?: AbortSignal }
 function errorCode(error: unknown): string | undefined {
   return typeof error === 'object' && error !== null && 'code' in error && typeof error.code === 'string' ? error.code : undefined
 }

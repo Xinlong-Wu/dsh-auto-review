@@ -24,7 +24,7 @@ export interface AutoReviewCompletedPayload extends AutoReviewStartedPayload {
 
 interface ObserverContext {
   events?: {
-    dispatch?: (mode: 'emit', args: readonly [string, unknown]) => Array<(payload: unknown) => unknown>
+    dispatch?: (mode: 'emit', args: [string, unknown]) => Array<(payload: unknown) => unknown>
   }
   logger?: { warn?: (message: string) => void }
 }

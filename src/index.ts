@@ -1,4 +1,21 @@
 import { randomUUID } from 'node:crypto'
+import type { Context } from '@deepseek-ai/cordis'
+import type { Agent } from '@deepseek-ai/dsh-agent'
+import type { Session } from '@deepseek-ai/dsh-session'
+import type { ApprovalOutcome, ApprovalRequest } from '@deepseek-ai/dsh-user-approval'
+import type { PreToolDecision, ToolExecution } from '@deepseek-ai/dsh-tools'
+import type {} from '@deepseek-ai/dsh-agent'
+import type {} from '@deepseek-ai/dsh-fs'
+import { MessageId } from '@deepseek-ai/dsh-llm'
+import type {} from '@deepseek-ai/dsh-permission-presets'
+import type {} from '@deepseek-ai/dsh-sandbox-policy'
+import type {} from '@deepseek-ai/dsh-settings'
+import type {} from '@deepseek-ai/dsh-tools'
+import type {} from '@deepseek-ai/dsh-user-approval'
+import type {} from '@deepseek-ai/dsh-user-questions'
+import type { ConfigInput, SettingsValue } from './config.js'
+import type { OrchestrationResult } from './orchestrator.js'
+import type { ReviewTarget } from './targets.js'
 import {
   Config,
   SettingsConfig,
@@ -23,19 +40,19 @@ import {
 export { AUTO_REVIEW_COMPLETED, AUTO_REVIEW_STARTED } from './events.js'
 
 export const name = 'dsh-auto-review'
-export const inject = ['llm', 'approval', 'permissionPresets', 'sandboxPolicy', 'tools']
+export const inject = ['llm', 'approval', 'permissionPresets', 'sandboxPolicy', 'tools'] as const
 export { Config }
 
-function denialNotice(result) {
+function denialNotice(result: OrchestrationResult): string {
   if (result.guardian.riskLevel !== null) {
     return `Auto-review denied this operation (risk: ${result.guardian.riskLevel}, authorization: ${result.guardian.userAuthorization}).`
   }
   return 'Auto-review denied this operation because the review could not be completed safely.'
 }
 
-function injectNotice(agent, text) {
+function injectNotice(agent: Agent, text: string): void {
   agent.inject(deepFreeze({
-    id: `auto-review-notice-${randomUUID()}`,
+    id: MessageId(`auto-review-notice-${randomUUID()}`),
     role: 'user',
     content: [{ type: 'text', text }],
     source: {
@@ -47,7 +64,7 @@ function injectNotice(agent, text) {
   }))
 }
 
-function logDecision(ctx, request, result) {
+function logDecision(ctx: Context, request: ApprovalRequest, result: OrchestrationResult): void {
   ctx.logger?.info?.('auto-review decision', {
     reviewId: result.record.reviewId,
     sessionId: request.agent.session.id,
@@ -63,18 +80,23 @@ function logDecision(ctx, request, result) {
   })
 }
 
-function strictlyWider(current, requested) {
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+function strictlyWider(current: string, requested: string): boolean {
   return current === 'read-only'
     ? requested === 'workspace-write' || requested === 'danger-full-access'
     : current === 'workspace-write' && requested === 'danger-full-access'
 }
 
-function sandboxTargetFor(session, request, sandboxPolicy) {
+function sandboxTargetFor(session: Session, request: ApprovalRequest, sandboxPolicy: Context['sandboxPolicy']): ReviewTarget | undefined {
   const parsedReason = sandboxEscalationTarget(request)
   if (parsedReason === undefined) return undefined
   const plannedAction = findPlannedAction(session, request)
+  if (plannedAction === undefined) throw new Error('auto-review: exact sandbox action is unavailable')
   const args = plannedAction.arguments
-  if (typeof args !== 'object' || args === null || Array.isArray(args)
+  if (!isRecord(args)
     || args.sandbox_permissions !== parsedReason.mode
     || typeof args.justification !== 'string' || args.justification.trim() === '') {
     throw new Error('auto-review: logged tool arguments do not prove the requested sandbox escalation')
@@ -95,7 +117,7 @@ function sandboxTargetFor(session, request, sandboxPolicy) {
   })
 }
 
-function track(active, operation) {
+function track<T>(active: Set<Promise<unknown>>, operation: Promise<T>): Promise<T> {
   active.add(operation)
   void operation.then(
     () => active.delete(operation),
@@ -104,11 +126,11 @@ function track(active, operation) {
   return operation
 }
 
-export function apply(ctx, inputConfig = {}) {
+export function apply(ctx: Context, inputConfig: ConfigInput = {}): void {
   const configs = createConfigController(inputConfig)
   const lifecycle = new AbortController()
-  const active = new Set()
-  const pendingTargets = createPendingTargetStore()
+  const active = new Set<Promise<unknown>>()
+  const pendingTargets = createPendingTargetStore<Session, ReviewTarget>()
   const audit = createAuditWriter({ logger: ctx.logger })
 
   ctx.effect(() => async () => {

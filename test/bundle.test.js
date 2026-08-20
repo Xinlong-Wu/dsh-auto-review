@@ -19,4 +19,6 @@ test('bundle inserts the Host row and publishes a Web client entry', () => {
   assert.equal(manifest.dsh.bundle.patch, './cordis.patch.yml')
   assert.equal(manifest.dsh.client.platform, 'web')
   assert.equal(manifest.exports['./client'], './lib/client.js')
+  assert.ok(manifest.files.includes('README.md'))
+  assert.ok(manifest.files.includes('README.en.md'))
 })

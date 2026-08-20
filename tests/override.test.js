@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { requestManualOverride } from '../lib/override.js'
-import { resolveConfig } from '../lib/config.js'
+import { requestManualOverride } from '../src/override.js'
+import { resolveConfig } from '../src/config.js'
 
 const target = {
   summary: 'bash command requires review',

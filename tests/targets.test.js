@@ -1,8 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { classifyShellCommand, extractNetworkTargets } from '../lib/shell-policy.js'
-import { classifyProactiveTarget, auditTarget } from '../lib/targets.js'
-import { resolveConfig } from '../lib/config.js'
+import { classifyShellCommand, extractNetworkTargets } from '../src/shell-policy.js'
+import { classifyProactiveTarget, auditTarget } from '../src/targets.js'
+import { resolveConfig } from '../src/config.js'
 
 const environment = { cwd: '/workspace/project', workspaceRoot: '/workspace' }
 const agent = { session: { id: 's', header: { cwd: environment.cwd }, events: [] } }

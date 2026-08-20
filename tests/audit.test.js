@@ -3,8 +3,8 @@ import assert from 'node:assert/strict'
 import { mkdtemp, readFile, readdir, stat, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { createAuditWriter } from '../lib/audit.js'
-import { resolveConfig } from '../lib/config.js'
+import { createAuditWriter } from '../src/audit.js'
+import { resolveConfig } from '../src/config.js'
 
 async function fixture(overrides = {}) {
   const dir = await mkdtemp(path.join(tmpdir(), 'dsh-auto-review-audit-'))

@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { orchestrateReview } from '../lib/orchestrator.js'
-import { resolveConfig } from '../lib/config.js'
+import { orchestrateReview } from '../src/orchestrator.js'
+import { resolveConfig } from '../src/config.js'
 
 function fixture(response = '{"outcome":"allow"}') {
   const events = [

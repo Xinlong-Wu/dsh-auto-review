@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { buildEvidence, findPlannedAction, truncateUtf8, utf8Bytes } from '../lib/evidence.js'
-import { resolveConfig } from '../lib/config.js'
+import { buildEvidence, findPlannedAction, truncateUtf8, utf8Bytes } from '../src/evidence.js'
+import { resolveConfig } from '../src/config.js'
 
 function session() {
   return {

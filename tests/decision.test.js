@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { parseAndEnforceDecision, parseDecision } from '../lib/decision.js'
+import { parseAndEnforceDecision, parseDecision } from '../src/decision.js'
 
 test('compact low-risk allow is accepted', () => {
   const decision = parseAndEnforceDecision('{"outcome":"allow"}')

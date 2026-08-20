@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { DEFAULT_CONFIG, createConfigController, resolveConfig, resolveReviewRoute } from '../lib/config.js'
+import { DEFAULT_CONFIG, createConfigController, resolveConfig, resolveReviewRoute } from '../src/config.js'
 
 test('resolveConfig applies defaults and freezes the result', () => {
   const config = resolveConfig({})

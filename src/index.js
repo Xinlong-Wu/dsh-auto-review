@@ -7,20 +7,20 @@ import {
   createConfigController,
   settingsToConfig,
   validateResolvedSettings,
-} from './lib/config.js'
-import { createAuditWriter } from './lib/audit.js'
-import { findPlannedAction, sandboxEscalationTarget } from './lib/evidence.js'
-import { deepFreeze } from './lib/freeze.js'
-import { orchestrateReview } from './lib/orchestrator.js'
-import { createPendingTargetStore } from './lib/pending-targets.js'
+} from './config.js'
+import { createAuditWriter } from './audit.js'
+import { findPlannedAction, sandboxEscalationTarget } from './evidence.js'
+import { deepFreeze } from './freeze.js'
+import { orchestrateReview } from './orchestrator.js'
+import { createPendingTargetStore } from './pending-targets.js'
 import {
   classifyProactiveTarget,
   createExtensionTarget,
   createSandboxTarget,
   targetTokenReason,
   tokenFromReason,
-} from './lib/targets.js'
-export { AUTO_REVIEW_COMPLETED, AUTO_REVIEW_STARTED } from './lib/events.js'
+} from './targets.js'
+export { AUTO_REVIEW_COMPLETED, AUTO_REVIEW_STARTED } from './events.js'
 
 export const name = 'dsh-auto-review'
 export const inject = ['llm', 'approval', 'permissionPresets', 'sandboxPolicy', 'tools']

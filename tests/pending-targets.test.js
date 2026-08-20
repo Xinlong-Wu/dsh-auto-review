@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { createPendingTargetStore } from '../lib/pending-targets.js'
+import { createPendingTargetStore } from '../src/pending-targets.js'
 
 test('pending targets are one-use and scoped to exact Session identity', () => {
   const store = createPendingTargetStore()

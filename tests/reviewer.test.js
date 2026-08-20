@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { reviewEvidence } from '../lib/reviewer.js'
-import { resolveConfig } from '../lib/config.js'
+import { reviewEvidence } from '../src/reviewer.js'
+import { resolveConfig } from '../src/config.js'
 
 const session = { id: 'session-1', requestHeader: () => ({ config: { provider: 'p', model: 'm' } }) }
 const evidence = { planned_action: { tool: 'bash' } }

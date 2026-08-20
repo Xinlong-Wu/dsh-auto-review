@@ -1,7 +1,7 @@
 {
   "name": "dsh-auto-review",
-  "version": "0.1.0",
-  "description": "Automatic model-based approval reviews for DeepSeek Harness sandbox escalations",
+  "version": "0.2.0",
+  "description": "Codex-style Guardian reviews, audit, and manual override for DeepSeek Harness",
   "type": "module",
   "main": "index.js",
   "exports": {

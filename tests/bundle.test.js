@@ -1,4 +1,4 @@
-import test from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 
@@ -19,7 +19,7 @@ test('bundle inserts the Host row and publishes a Web client entry', () => {
   assert.equal(manifest.dsh.bundle.patch, './cordis.patch.yml')
   assert.equal(manifest.dsh.client.platform, 'web')
   assert.deepEqual(manifest.exports['./client'], {
-    types: './lib/client.d.ts',
+    types: './lib/types/client/index.d.ts',
     default: './lib/client.js',
   })
   assert.ok(manifest.files.includes('README.md'))

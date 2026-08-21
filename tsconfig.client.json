@@ -2,13 +2,15 @@
   "extends": "./tsconfig.json",
   "compilerOptions": {
     "rootDir": "src",
-    "outDir": "lib",
+    "outDir": "lib/types",
     "lib": ["ES2023", "DOM", "DOM.Iterable"],
     "types": [],
-    "allowJs": true,
-    "checkJs": false,
-    "moduleDetection": "legacy"
+    "jsx": "react-jsx",
+    "emitDeclarationOnly": true,
+    "declaration": true,
+    "allowJs": false,
+    "checkJs": false
   },
-  "include": ["src/client.js"],
+  "include": ["src/client/**/*.ts", "src/client/**/*.tsx"],
   "exclude": []
 }

@@ -9,7 +9,6 @@ import type {} from '@deepseek-ai/dsh-permission-presets'
 import type {} from '@deepseek-ai/dsh-sandbox-policy'
 import type {} from '@deepseek-ai/dsh-settings'
 import type {} from '@deepseek-ai/dsh-tools'
-import type {} from '@deepseek-ai/dsh-user-questions'
 import type { ConfigInput } from './config.js'
 import type { OrchestrationResult } from './orchestrator.js'
 import type { ReviewTarget } from './targets.js'
@@ -31,21 +30,20 @@ import {
   classifyProactiveTarget,
   createExtensionTarget,
   createSandboxTarget,
-  targetTokenReason,
-  tokenFromReason,
+  isTargetReviewReason,
+  targetReviewReason,
 } from './targets.js'
-export { AUTO_REVIEW_COMPLETED, AUTO_REVIEW_STARTED } from './events.js'
+export {
+  AUTO_REVIEW_COMPLETED,
+  AUTO_REVIEW_END_EVENT,
+  AUTO_REVIEW_STARTED,
+  AUTO_REVIEW_START_EVENT,
+  AUTO_REVIEW_STATUS_EVENT,
+} from './events.js'
 
 export const name = 'dsh-auto-review'
 export const inject = ['llm', 'approval', 'permissionPresets', 'sandboxPolicy', 'tools'] as const
 export { Config }
-
-function denialNotice(result: OrchestrationResult): string {
-  if (result.guardian.riskLevel !== null) {
-    return `Auto-review denied this operation (risk: ${result.guardian.riskLevel}, authorization: ${result.guardian.userAuthorization}).`
-  }
-  return 'Auto-review denied this operation because the review could not be completed safely.'
-}
 
 function injectNotice(agent: Agent, text: string): void {
   agent.inject(deepFreeze({
@@ -127,7 +125,7 @@ export function apply(ctx: Context, inputConfig: ConfigInput = {}): void {
   const configs = createConfigController(inputConfig)
   const lifecycle = new AbortController()
   const active = new Set<Promise<unknown>>()
-  const pendingTargets = createPendingTargetStore<Session, ReviewTarget>()
+  const pendingTargets = createPendingTargetStore<Session, ReviewTarget, AbortSignal>()
   const audit = createAuditWriter({ logger: ctx.logger })
 
   ctx.effect(() => async () => {
@@ -167,8 +165,8 @@ export function apply(ctx: Context, inputConfig: ConfigInput = {}): void {
     const downstream = await next()
     if (downstream.kind !== 'allow') return downstream
     exec.signal.throwIfAborted()
-    const token = pendingTargets.issue(agent.session, exec.callId, target)
-    return { kind: 'ask', reason: targetTokenReason(token) }
+    pendingTargets.issue(agent.session, exec.callId, target, exec.signal)
+    return { kind: 'ask', reason: targetReviewReason(target) }
   }, { prepend: true })
 
   ctx.on('tools/result', (exec) => {
@@ -181,10 +179,9 @@ export function apply(ctx: Context, inputConfig: ConfigInput = {}): void {
     const config = configs.get()
     let target
     try {
-      const token = tokenFromReason(request.reason)
-      if (token !== undefined) {
-        if (request.callId === undefined) return Promise.resolve('unavailable')
-        target = pendingTargets.consume(session, request.callId, token)
+      if (isTargetReviewReason(request.reason)) {
+        if (request.callId === undefined || request.signal === undefined) return Promise.resolve('unavailable')
+        target = pendingTargets.consume(session, request.callId, request.signal)
         if (target === undefined || target.toolName !== request.toolName) return Promise.resolve('unavailable')
       } else {
         target = sandboxTargetFor(session, request, ctx.sandboxPolicy)
@@ -206,17 +203,14 @@ export function apply(ctx: Context, inputConfig: ConfigInput = {}): void {
     const operation = orchestrateReview({
       ctx,
       request,
+      requestApproval: next,
       target,
       config,
       lifecycleSignal: lifecycle.signal,
       audit,
-      userQuestions: ctx.get('userQuestions'),
     }).then((result) => {
       if (request.signal?.aborted || lifecycle.signal.aborted) return 'cancelled'
       logDecision(ctx, request, result)
-      if (result.approvalOutcome === 'rejected' || result.approvalOutcome === 'unavailable') {
-        injectNotice(request.agent, denialNotice(result))
-      }
       return result.approvalOutcome
     }, (error) => {
       ctx.logger?.error?.(`auto-review orchestration failed: ${error instanceof Error ? error.message : String(error)}`)

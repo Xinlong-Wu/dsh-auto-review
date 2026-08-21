@@ -8,7 +8,7 @@ import { deepFreeze } from './freeze.js'
 const SHELL_TOOLS = new Set(['bash', 'pwsh', 'powershell'])
 const NETWORK_TOOLS = new Set(['web_search', 'web_fetch', 'fetch_url'])
 const FILE_CHANGE_TOOLS = new Set(['write', 'edit', 'apply_patch', 'delete_file', 'move_file'])
-const TOKEN_PREFIX = 'auto-review-target:'
+const REVIEW_REASON_PREFIX = 'Auto Review required: '
 
 export type JsonValue = null | boolean | number | string | JsonValue[] | { [key: string]: JsonValue }
 
@@ -118,12 +118,13 @@ function stringField(args: unknown, names: readonly string[]): string | undefine
   return undefined
 }
 
-export function targetTokenReason(token: string): string {
-  return `${TOKEN_PREFIX}${token}`
+export function targetReviewReason(target: ReviewTarget): string {
+  const summary = target.summary.replace(/\s+/gu, ' ').trim().slice(0, 180)
+  return `${REVIEW_REASON_PREFIX}${summary}`
 }
 
-export function tokenFromReason(reason: unknown): string | undefined {
-  return typeof reason === 'string' && reason.startsWith(TOKEN_PREFIX) ? reason.slice(TOKEN_PREFIX.length) : undefined
+export function isTargetReviewReason(reason: unknown): boolean {
+  return typeof reason === 'string' && reason.startsWith(REVIEW_REASON_PREFIX)
 }
 
 async function backendContainsAll(

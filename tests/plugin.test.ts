@@ -10,11 +10,12 @@ function makeSession() {
       { type: 'user/message', seq: 0, data: { id: 'u0', role: 'user', source: { kind: 'user' }, content: [{ type: 'text', text: '读取公开文档' }] } },
       { type: 'tool/call', seq: 1, data: { turn: 1, step: 1, callId: 'call-1', name: 'bash', arguments: '{"command":"curl https://example.com","sandbox_permissions":"danger-full-access","justification":"read public docs"}' } },
     ],
+    append(type, data) { const event = { type, seq: this.events.length, time: Date.now(), data }; this.events.push(event); return event },
     requestHeader: () => ({ config: { provider: 'p', model: 'm' } }),
   }
 }
 
-function makeContext({ preset = 'auto-review', response = '{"outcome":"allow"}', services = {} } = {}) {
+function makeContext({ preset = 'auto-review', response = '{"outcome":"allow"}', services = {}, config = {} } = {}) {
   const handlers = new Map()
   let optionalSettings
   const logs = []
@@ -43,7 +44,7 @@ function makeContext({ preset = 'auto-review', response = '{"outcome":"allow"}',
       error: (...args) => logs.push(['error', ...args]),
     },
   }
-  apply(ctx, { auditEnabled: false, manualOverride: 'never' })
+  apply(ctx, { auditEnabled: false, manualOverride: 'never', ...config })
   return { ctx, handlers, optionalSettings: () => optionalSettings, logs, disposers }
 }
 
@@ -89,14 +90,21 @@ test('sandbox allow short-circuits the human answerer', async () => {
   assert.equal(item.notices.length, 0)
 })
 
-test('Guardian denial injects only enum-based metadata', async () => {
-  const harness = makeContext({ response: '{"risk_level":"high","user_authorization":"unknown","outcome":"deny","rationale":"command contains secret ABC"}' })
+test('Guardian denial uses the standard allow-once answerer without duplicate notices', async () => {
+  const harness = makeContext({
+    response: '{"risk_level":"high","user_authorization":"unknown","outcome":"deny","rationale":"command contains secret ABC"}',
+    config: { manualOverride: 'denied-only' },
+  })
   const item = request()
-  const outcome = await harness.handlers.get('approval/request')(item.value, async () => 'allowed-once')
-  assert.equal(outcome, 'rejected')
-  assert.equal(item.notices.length, 1)
-  assert.match(item.notices[0].content[0].text, /risk: high, authorization: unknown/)
-  assert.doesNotMatch(item.notices[0].content[0].text, /secret ABC/)
+  let delegated = 0
+  const outcome = await harness.handlers.get('approval/request')(item.value, async () => { delegated += 1; return 'allowed-once' })
+  assert.equal(outcome, 'allowed-once')
+  assert.equal(delegated, 1)
+  assert.equal(item.notices.length, 0)
+  assert.deepEqual(item.value.agent.session.events.slice(-3).map(event => event.type), [
+    'auto-review/start', 'auto-review/status', 'auto-review/end',
+  ])
+  assert.equal('rationale' in item.value.agent.session.events.at(-1).data, false)
 })
 
 test('disposing the plugin aborts and drains an active review', async () => {
@@ -146,7 +154,11 @@ test('proactive ask correlates exactly to its approval request', async () => {
   }
   const pre = await harness.handlers.get('tools/pre-execute')(exec, async () => ({ kind: 'allow' }))
   assert.equal(pre.kind, 'ask')
-  assert.match(pre.reason, /^auto-review-target:/)
+  assert.match(pre.reason, /^Auto Review required: network operation through web_search/)
+  const mismatched = await harness.handlers.get('approval/request')({
+    agent, callId: 'network-1', toolName: 'web_search', reason: pre.reason, signal: new AbortController().signal,
+  }, async () => 'allowed-once')
+  assert.equal(mismatched, 'unavailable')
   const outcome = await harness.handlers.get('approval/request')({
     agent, callId: 'network-1', toolName: 'web_search', reason: pre.reason, signal: exec.signal,
   }, async () => 'rejected')

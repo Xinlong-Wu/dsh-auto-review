@@ -1,4 +1,10 @@
 import React from 'react'
+import type { ClientContext, SettingsScopeSnapshot } from '@deepseek-ai/dsh-client-runtime/client'
+import type { SnapshotSelectorHook } from '@deepseek-ai/dsh-client-ui-slots'
+import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
+import type {} from '@deepseek-ai/dsh-client-ui-settings/client'
+import type {} from '@deepseek-ai/dsh-client-ui-settings-plugins/client'
+import { installAutoReviewPresentation } from './review.js'
 
 type FieldKind = 'text' | 'number' | 'boolean' | 'select'
 type FieldKey = 'provider' | 'model' | 'timeoutMs' | 'maxOutputTokens' | 'maxEvidenceBytes' | 'maxActionBytes'
@@ -8,13 +14,9 @@ type FieldKey = 'provider' | 'model' | 'timeoutMs' | 'maxOutputTokens' | 'maxEvi
 interface Field { readonly key: FieldKey; readonly label: string; readonly type: FieldKind; readonly hint?: string; readonly min?: number; readonly max?: number; readonly options?: readonly (readonly [string, string])[] }
 type Draft = Record<FieldKey, string>
 interface SettingsValue { readonly route?: { readonly provider: string; readonly model: string }; readonly [key: string]: unknown }
-interface SettingsSnapshot { readonly status: string; readonly writable?: boolean; readonly value?: SettingsValue; readonly base?: SettingsValue; readonly user?: Record<string, unknown> }
+interface SettingsSnapshot extends Omit<SettingsScopeSnapshot<SettingsValue>, 'base' | 'user'> { readonly base?: SettingsValue; readonly user?: Record<string, unknown> }
 type SettingOperation = { readonly field: string; readonly kind: 'unset' } | { readonly field: string; readonly kind: 'set'; readonly value: unknown }
-interface SettingsBinding { getSnapshot(): SettingsSnapshot; set(field: string, value: unknown): Promise<void>; unset(field: string): Promise<void> }
-interface CardProps { useAutoReviewSettings(selector: (snapshot: SettingsSnapshot) => SettingsSnapshot): SettingsSnapshot; save(draft: Draft, resets: string[], touched: string[]): Promise<void> }
-interface SlotsLike { inject(name: string, callback: () => unknown): unknown; register(options: Record<string, unknown>, component: React.ComponentType<CardProps>): unknown }
-interface ClientScope { settingsScope: { bind(input: { namespace: string }): SettingsBinding }; get(name: string): SlotsLike | undefined }
-interface ClientContext { inject(dependencies: readonly string[], callback: (scope: ClientScope) => unknown): unknown }
+interface CardProps { useAutoReviewSettings: SnapshotSelectorHook<SettingsScopeSnapshot<SettingsValue>>; save(draft: Draft, resets: string[], touched: string[]): Promise<void> }
 
 const FIELDS = [
   { key: 'provider', label: '审查 Provider', type: 'text', hint: '留空时复用当前会话的模型路由；必须与 Model 同时设置。' },
@@ -30,8 +32,8 @@ const FIELDS = [
   { key: 'reviewMcp', label: '审查 MCP 工具', type: 'boolean' },
   { key: 'reviewGenericApproval', label: '审查通用扩展权限', type: 'boolean' },
   { key: 'manualOverride', label: '人工覆盖策略', type: 'select', options: [
-    ['denied-and-unavailable', '拒绝或 Reviewer 不可用时询问'],
-    ['denied-only', '仅 Guardian 拒绝时询问'],
+    ['denied-and-unavailable', '拒绝或 Reviewer 不可用时允许单次审批'],
+    ['denied-only', '仅 Guardian 拒绝时允许单次审批'],
     ['never', '永不允许人工覆盖'],
   ] },
   { key: 'auditEnabled', label: '启用 JSONL 审计', type: 'boolean' },
@@ -43,6 +45,14 @@ const FIELDS = [
   { key: 'auditMaxBytes', label: '审计文件轮转字节数', type: 'number', min: 65536, max: 1073741824 },
   { key: 'maxAuditRecordBytes', label: '单条审计记录最大字节数', type: 'number', min: 8192, max: 4194304 },
 ] satisfies readonly Field[]
+
+const FIELD_GROUPS = [
+  ['Reviewer 路由', new Set<FieldKey>(['provider', 'model', 'timeoutMs', 'maxOutputTokens'])],
+  ['审查范围', new Set<FieldKey>(['reviewShell', 'reviewNetwork', 'reviewMcp', 'reviewGenericApproval'])],
+  ['证据预算', new Set<FieldKey>(['maxEvidenceBytes', 'maxActionBytes', 'maxTranscriptEntries', 'maxEntryBytes'])],
+  ['人工审批', new Set<FieldKey>(['manualOverride'])],
+  ['审计', new Set<FieldKey>(['auditEnabled', 'auditPath', 'auditDetail', 'auditMaxBytes', 'maxAuditRecordBytes'])],
+] as const
 
 const cardStyle: React.CSSProperties = {
   border: '1px solid var(--dsw-alias-border-l2)',
@@ -62,6 +72,14 @@ const inputStyle: React.CSSProperties = {
   padding: '8px 10px',
   font: 'inherit',
 }
+function narrowSnapshot(snapshot: SettingsScopeSnapshot<SettingsValue>): SettingsSnapshot {
+  return {
+    ...snapshot,
+    base: snapshot.base as SettingsValue | undefined,
+    user: snapshot.user as Record<string, unknown> | undefined,
+  }
+}
+
 const buttonStyle: React.CSSProperties = {
   border: '1px solid var(--dsw-alias-border-l2)',
   background: 'var(--dsw-alias-bg-layer-3)',
@@ -113,13 +131,14 @@ function validateDraft(draft: Draft): string | undefined {
 }
 
 function AutoReviewSettingsCard(props: CardProps): React.ReactElement {
-  const snapshot = props.useAutoReviewSettings(value => value)
+  const snapshot = narrowSnapshot(props.useAutoReviewSettings(value => value))
   const [draft, setDraft] = React.useState(() => valuesToDraft(snapshot.value))
   const [resets, setResets] = React.useState(() => new Set<string>())
   const [touched, setTouched] = React.useState(() => new Set<string>())
   const [dirty, setDirty] = React.useState(false)
   const [saving, setSaving] = React.useState(false)
   const [error, setError] = React.useState('')
+  const [open, setOpen] = React.useState(false)
 
   React.useEffect(() => {
     if (!dirty && snapshot.status === 'ready') setDraft(valuesToDraft(snapshot.value))
@@ -189,41 +208,55 @@ function AutoReviewSettingsCard(props: CardProps): React.ReactElement {
   }
 
   const disabled = !snapshot.writable || saving
-  return React.createElement('section', { style: cardStyle, 'data-plugin': 'dsh-auto-review' },
-    React.createElement('div', null,
-      React.createElement('h3', { style: { margin: 0 } }, 'Auto Review'),
-      React.createElement('p', { style: { color: 'var(--dsw-alias-label-secondary)' } }, '配置自动权限审查使用的模型路由、超时和证据预算。')),
-    ...FIELDS.map(field => React.createElement('label', { key: field.key, style: fieldStyle },
-      React.createElement('span', null, field.label),
-      field.type === 'select'
-        ? React.createElement('select', {
-            value: draft[field.key], disabled, style: inputStyle,
-            onChange: (event: React.ChangeEvent<HTMLSelectElement>) => edit(field.key, event.target.value),
-          }, ...field.options.map(option => React.createElement('option', { key: option[0], value: option[0] }, option[1])))
-        : field.type === 'boolean'
-          ? React.createElement('input', {
-              checked: draft[field.key] === 'true', type: 'checkbox', disabled,
-              onChange: (event: React.ChangeEvent<HTMLInputElement>) => edit(field.key, event.target.checked ? 'true' : 'false'),
-            })
-          : React.createElement('input', {
-              value: draft[field.key], type: field.type, min: field.min, max: field.max,
-              disabled, style: inputStyle,
-              onChange: (event: React.ChangeEvent<HTMLInputElement>) => edit(field.key, event.target.value),
-            }),
-      field.hint === undefined ? null : React.createElement('small', { style: { color: 'var(--dsw-alias-label-tertiary)' } }, field.hint),
-      React.createElement('button', { type: 'button', disabled, style: { ...buttonStyle, alignSelf: 'flex-start' }, onClick: () => reset(field.key) }, '重置为组合配置'))),
-    error === '' ? null : React.createElement('p', { role: 'alert', style: { color: 'var(--dsw-alias-label-error)' } }, error),
-    React.createElement('div', { style: { display: 'flex', gap: '8px' } },
-      React.createElement('button', { type: 'button', disabled: disabled || !dirty, style: buttonStyle, onClick: save }, saving ? '保存中…' : '保存'),
-      React.createElement('button', { type: 'button', disabled: disabled || !dirty, style: buttonStyle, onClick: discard }, '放弃')),
-    snapshot.writable ? null : React.createElement('p', null, '当前 Settings provider 为只读。'))
+  const renderField = (field: Field) => React.createElement('label', { key: field.key, className: 'auto-review-settings-field', style: fieldStyle },
+    React.createElement('span', null, field.label),
+    field.type === 'select'
+      ? React.createElement('select', {
+          value: draft[field.key], disabled,
+          onChange: (event: React.ChangeEvent<HTMLSelectElement>) => edit(field.key, event.target.value),
+        }, ...(field.options ?? []).map(option => React.createElement('option', { key: option[0], value: option[0] }, option[1])))
+      : field.type === 'boolean'
+        ? React.createElement('input', {
+            checked: draft[field.key] === 'true', type: 'checkbox', disabled,
+            onChange: (event: React.ChangeEvent<HTMLInputElement>) => edit(field.key, event.target.checked ? 'true' : 'false'),
+          })
+        : React.createElement('input', {
+            value: draft[field.key], type: field.type, min: field.min, max: field.max,
+            disabled, style: inputStyle,
+            onChange: (event: React.ChangeEvent<HTMLInputElement>) => edit(field.key, event.target.value),
+          }),
+    field.hint === undefined ? null : React.createElement('small', null, field.hint),
+    React.createElement('button', { type: 'button', disabled, className: 'auto-review-reset', style: { ...buttonStyle, alignSelf: 'flex-start' }, onClick: () => reset(field.key) }, '重置为组合配置'))
+
+  return React.createElement('section', { className: 'auto-review-settings', 'data-plugin': 'dsh-auto-review' },
+    React.createElement('button', {
+      type: 'button', className: 'auto-review-disclosure', 'aria-expanded': open,
+      'aria-label': `${open ? '折叠' : '展开'} Auto Review 设置`, onClick: () => setOpen(value => !value),
+    },
+    React.createElement('span', { className: 'auto-review-disclosure-title' }, 'Auto Review'),
+    React.createElement('span', { className: 'auto-review-disclosure-summary' }, 'Guardian、人工单次审批和审计设置'),
+    dirty ? React.createElement('span', { className: 'auto-review-badge' }, '未保存') : null,
+    React.createElement('span', { className: 'auto-review-chevron', 'data-open': open, 'aria-hidden': true }, '⌄')),
+    open
+      ? React.createElement('div', { className: 'auto-review-body' },
+          React.createElement('div', { className: 'auto-review-settings-groups' },
+            ...FIELD_GROUPS.map(([label, keys]) => React.createElement('section', { key: label, className: 'auto-review-settings-group' },
+              React.createElement('h4', null, label),
+              ...FIELDS.filter(field => keys.has(field.key)).map(renderField)))),
+          error === '' ? null : React.createElement('p', { role: 'alert', className: 'auto-review-error' }, error),
+          React.createElement('div', { className: 'auto-review-actions' },
+            React.createElement('button', { type: 'button', disabled: disabled || !dirty, onClick: save }, saving ? '保存中…' : '保存'),
+            React.createElement('button', { type: 'button', disabled: disabled || !dirty, onClick: discard }, '放弃')),
+          snapshot.writable ? null : React.createElement('p', null, '当前 Settings provider 为只读。'))
+      : null)
 }
 
-const inject = ['slots']
+const inject = ['slots', 'conversationEvents']
 
 function apply(ctx: ClientContext): void {
+  installAutoReviewPresentation(ctx)
   ctx.inject(['settingsScope'], (scope) => {
-    const settings = scope.settingsScope.bind({ namespace: 'auto-review' })
+    const settings = scope.settingsScope.bind<SettingsValue>({ namespace: 'auto-review' })
     const slots = scope.get('slots')
     if (slots === undefined) return
     slots.inject('settings.plugin.item', () => slots.register({
@@ -232,7 +265,7 @@ function apply(ctx: ClientContext): void {
       inject: () => ({
         hooks: { autoReviewSettings: settings },
         save: async (draft: Draft, resets: string[], touchedFields: string[] = Object.keys(draft)) => {
-          const before = settings.getSnapshot()
+          const before = narrowSnapshot(settings.getSnapshot())
           if (before.status !== 'ready' || !before.writable) throw new Error('settings unavailable')
           const originalUser = JSON.parse(JSON.stringify(before.user ?? {})) as Record<string, unknown>
           const resetSet = new Set(resets)
@@ -323,14 +356,14 @@ function apply(ctx: ClientContext): void {
               if (operation.kind === 'unset') await settings.unset(operation.field)
               else await settings.set(operation.field, operation.value)
             }
-            verifyOperations(settings.getSnapshot(), restore)
+            verifyOperations(narrowSnapshot(settings.getSnapshot()), restore)
           }
           try {
             for (const operation of operations) {
               if (operation.kind === 'unset') await settings.unset(operation.field)
               else await settings.set(operation.field, operation.value)
             }
-            verifyOperations(settings.getSnapshot(), operations)
+            verifyOperations(narrowSnapshot(settings.getSnapshot()), operations)
           } catch (error) {
             try {
               await rollback()

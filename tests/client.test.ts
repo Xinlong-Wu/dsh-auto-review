@@ -27,18 +27,27 @@ async function loadClient() {
   return { handoff, plugin, requested }
 }
 
+function clientContext(inject) {
+  return {
+    inject,
+    conversationEvents: { register: () => () => {} },
+    slots: { inject: () => {} },
+    effect(installer) { return installer() },
+  }
+}
+
 test('client artifact registers the expected module and only requires React', async () => {
   const { handoff, plugin, requested } = await loadClient()
   assert.equal(handoff.id, 'dsh-auto-review')
   assert.deepEqual(requested, ['react'])
-  assert.deepEqual(plugin.inject, ['slots'])
+  assert.deepEqual(plugin.inject, ['slots', 'conversationEvents'])
 })
 
 test('client keeps settings optional and waits for the keyed slot', async () => {
   const { plugin } = await loadClient()
   let optionalDeps
   let optionalCallback
-  plugin.apply({ inject(deps, callback) { optionalDeps = deps; optionalCallback = callback } })
+  plugin.apply(clientContext((deps, callback) => { optionalDeps = deps; optionalCallback = callback }))
   assert.deepEqual(optionalDeps, ['settingsScope'])
 
   const settings = {
@@ -74,7 +83,7 @@ test('client keeps settings optional and waits for the keyed slot', async () => 
 test('client save writes only changed fields and keeps the route atomic', async () => {
   const { plugin } = await loadClient()
   let optionalCallback
-  plugin.apply({ inject(_deps, callback) { optionalCallback = callback } })
+  plugin.apply(clientContext((_deps, callback) => { optionalCallback = callback }))
   const snapshot = {
     status: 'ready',
     value: { timeoutMs: 30000, maxOutputTokens: 600, maxEvidenceBytes: 131072, maxActionBytes: 32768, maxTranscriptEntries: 80, maxEntryBytes: 8192, reviewShell: true, reviewNetwork: true, reviewMcp: true, reviewGenericApproval: true, manualOverride: 'denied-and-unavailable', auditEnabled: true, auditDetail: 'summary', auditMaxBytes: 16777216, maxAuditRecordBytes: 262144 },
@@ -128,6 +137,55 @@ test('client save writes only changed fields and keeps the route atomic', async 
 test('client tolerates settingsScope without slots', async () => {
   const { plugin } = await loadClient()
   let optionalCallback
-  plugin.apply({ inject(_deps, callback) { optionalCallback = callback } })
+  plugin.apply(clientContext((_deps, callback) => { optionalCallback = callback }))
   assert.doesNotThrow(() => optionalCallback({ settingsScope: { bind: () => ({}) }, get: () => undefined }))
+})
+
+test('settings and Guardian cards are collapsed by default', async () => {
+  const { plugin } = await loadClient()
+  let optionalCallback
+  let guardianComponent
+  const context = clientContext((_deps, callback) => { optionalCallback = callback })
+  context.slots = {
+    inject(name, callback) {
+      if (name !== 'conversation.chat.node') return
+      callback()
+    },
+    register(options, component) {
+      if (options.key === 'auto-review') guardianComponent = component
+      return () => {}
+    },
+  }
+  plugin.apply(context)
+
+  const snapshot = {
+    status: 'ready', value: {}, base: {}, user: {}, revision: 1, writable: true, mode: 'host',
+  }
+  let settingsComponent
+  let settingsOptions
+  let slotCallback
+  const settingsSlots = {
+    inject(_name, callback) { slotCallback = callback },
+    register(options, component) { settingsOptions = options; settingsComponent = component; return () => {} },
+  }
+  optionalCallback({
+    settingsScope: { bind: () => ({ getSnapshot: () => snapshot, subscribe: () => () => {}, async set() {}, async unset() {} }) },
+    get: () => settingsSlots,
+  })
+  slotCallback()
+  const settingsNode = settingsComponent({
+    useAutoReviewSettings: selector => selector(snapshot),
+    save: settingsOptions.inject().save,
+  })
+  assert.equal(settingsNode.children[0].type, 'button')
+  assert.equal(settingsNode.children[0].props['aria-expanded'], false)
+  assert.equal(settingsNode.children[1], null)
+
+  const guardianNode = guardianComponent({ node: { data: {
+    start: { reviewId: 'r', toolName: 'bash', targetKind: 'shell-execution', targetSummary: 'format workspace', startedAt: 1 },
+    startSeq: 1, phase: 'completed',
+    end: { finalOutcome: 'allowed-once', decisionSource: 'automated', guardianStatus: 'approved', riskLevel: 'low', userAuthorization: 'explicit', manualOverrideStatus: 'not-needed', auditPersisted: true, auditDisabled: false, durationMs: 12 },
+  } } })
+  assert.equal(guardianNode.children[0].props['aria-expanded'], false)
+  assert.equal(guardianNode.children[1], null)
 })

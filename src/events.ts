@@ -2,24 +2,59 @@ import { deepFreeze } from './freeze.js'
 
 export const AUTO_REVIEW_STARTED = 'auto-review/started'
 export const AUTO_REVIEW_COMPLETED = 'auto-review/completed'
+export const AUTO_REVIEW_START_EVENT = 'auto-review/start'
+export const AUTO_REVIEW_STATUS_EVENT = 'auto-review/status'
+export const AUTO_REVIEW_END_EVENT = 'auto-review/end'
 
-export interface AutoReviewStartedPayload {
+export interface AutoReviewStartData {
   readonly schemaVersion: 1
   readonly reviewId: string
-  readonly sessionId: string
   readonly callId: string | null
   readonly toolName: string
   readonly targetKind: string
-  readonly startedAt: string
+  readonly targetSummary: string
+  readonly startedAt: number
 }
 
-export interface AutoReviewCompletedPayload extends AutoReviewStartedPayload {
-  readonly completedAt: string
+export interface AutoReviewStatusData {
+  readonly schemaVersion: 1
+  readonly reviewId: string
+  readonly phase: 'awaiting-manual-approval'
+  readonly changedAt: number
+}
+
+export interface AutoReviewEndData {
+  readonly schemaVersion: 1
+  readonly reviewId: string
+  readonly completedAt: number
   readonly durationMs: number
-  readonly approvalOutcome: string
+  readonly automatedOutcome: string
+  readonly finalOutcome: string
+  readonly decisionSource: string
   readonly guardianStatus: string
-  readonly manualOverride: string
+  readonly riskLevel: string | null
+  readonly userAuthorization: string | null
+  readonly failure: string | null
+  readonly manualOverrideStatus: string
   readonly auditPersisted: boolean
+  readonly auditDisabled: boolean
+  readonly auditFailure: string | null
+}
+
+declare module '@deepseek-ai/dsh-session/types' {
+  interface SessionEventMap {
+    'auto-review/start': AutoReviewStartData
+    'auto-review/status': AutoReviewStatusData
+    'auto-review/end': AutoReviewEndData
+  }
+}
+
+export interface AutoReviewStartedPayload extends AutoReviewStartData {
+  readonly sessionId: string
+}
+
+export interface AutoReviewCompletedPayload extends AutoReviewStartData, AutoReviewEndData {
+  readonly sessionId: string
 }
 
 interface ObserverContext {

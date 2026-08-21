@@ -8,8 +8,10 @@ function fixture(response = '{"outcome":"allow"}') {
     { type: 'user/message', seq: 0, data: { id: 'u', source: { kind: 'user' }, content: [{ type: 'text', text: 'fetch docs' }] } },
     { type: 'tool/call', seq: 1, data: { callId: 'c', name: 'web_fetch', arguments: '{"url":"https://example.com"}' } },
   ]
+  const appended = []
   const session = {
     id: 's', header: { cwd: '/workspace' }, events,
+    append(type, data) { appended.push([type, data]); return { type, seq: events.length + appended.length - 1, time: Date.now(), data } },
     requestHeader: () => ({ config: { provider: 'p', model: 'm' } }),
   }
   const observed = []
@@ -32,7 +34,7 @@ function fixture(response = '{"outcome":"allow"}') {
     argumentsBytes: 29, argumentsSha256: 'hash', networkTargets: [{ protocol: 'https', host: 'example.com', port: 443 }],
     summary: 'web_fetch outbound network request',
   }
-  return { ctx, request, target, observed }
+  return { ctx, request, target, observed, appended }
 }
 
 test('orchestrator emits one live pair and persists one final allow record', async () => {
@@ -43,13 +45,16 @@ test('orchestrator emits one live pair and persists one final allow record', asy
     config: resolveConfig({ auditEnabled: true, manualOverride: 'never' }),
     lifecycleSignal: new AbortController().signal,
     audit: { async append(record) { records.push(record); return { persisted: true, disabled: false, path: '/audit' } } },
-    userQuestions: undefined,
+    requestApproval: async () => 'rejected',
   })
   assert.equal(result.approvalOutcome, 'allowed-once')
   assert.equal(records.length, 1)
   assert.equal(records[0].type, 'auto-review/final')
   assert.deepEqual(value.observed.map(entry => entry[0]), ['auto-review/started', 'auto-review/completed'])
   assert.equal(value.observed[1][1].auditPersisted, true)
+  assert.deepEqual(value.appended.map(entry => entry[0]), ['auto-review/start', 'auto-review/end'])
+  assert.equal('rationale' in value.appended[1][1], false)
+  assert.equal('arguments' in value.appended[0][1], false)
 })
 
 test('audit failure converts an automated grant to unavailable', async () => {
@@ -59,7 +64,7 @@ test('audit failure converts an automated grant to unavailable', async () => {
     config: resolveConfig({ auditEnabled: true, manualOverride: 'never' }),
     lifecycleSignal: new AbortController().signal,
     audit: { async append() { throw new Error('disk full') } },
-    userQuestions: undefined,
+    requestApproval: async () => 'rejected',
   })
   assert.equal(result.approvalOutcome, 'unavailable')
   assert.equal(result.record.finalOutcome, 'unavailable')
@@ -75,13 +80,15 @@ test('manual approval preserves Guardian denial and still audits before allow', 
     config: resolveConfig({ auditEnabled: true, manualOverride: 'denied-only' }),
     lifecycleSignal: new AbortController().signal,
     audit: { async append(record) { assert.equal(record.guardian.status, 'denied'); appendFinished = true; return { persisted: true, disabled: false, path: '/audit' } } },
-    userQuestions: { async ask(input) { return { answers: [{ id: input.questions[0].id, selected: ['仍然批准一次'] }] } } },
+    requestApproval: async () => 'allowed-once',
   })
   assert.equal(appendFinished, true)
   assert.equal(result.approvalOutcome, 'allowed-once')
   assert.equal(result.guardian.status, 'denied')
   assert.equal(result.manualOverride.outcome, 'approved')
   assert.equal(result.record.decisionSource, 'manual-override')
+  assert.deepEqual(value.appended.map(entry => entry[0]), ['auto-review/start', 'auto-review/status', 'auto-review/end'])
+  assert.equal(value.appended[1][1].phase, 'awaiting-manual-approval')
 })
 
 test('throwing and rejecting observers cannot alter the approval result', async () => {
@@ -95,7 +102,7 @@ test('throwing and rejecting observers cannot alter the approval result', async 
     config: resolveConfig({ auditEnabled: false, manualOverride: 'never' }),
     lifecycleSignal: new AbortController().signal,
     audit: { async append() { return { persisted: false, disabled: true, path: null } } },
-    userQuestions: undefined,
+    requestApproval: async () => 'rejected',
   })
   assert.equal(result.approvalOutcome, 'allowed-once')
 })

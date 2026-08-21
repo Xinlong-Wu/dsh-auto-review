@@ -4,67 +4,62 @@ import { requestManualOverride } from '../src/override.js'
 import { resolveConfig } from '../src/config.js'
 
 const target = {
+  kind: 'shell-execution',
   summary: 'bash command requires review',
   arguments: { command: 'rm -rf output' },
 }
-const guardian = { status: 'denied', riskLevel: 'high', userAuthorization: 'unknown', rationale: 'destructive command' }
-const request = { agent: { id: 'a' }, signal: new AbortController().signal }
+const guardian = { status: 'denied' }
 
-function serviceWith(selected, capture = () => {}) {
+function input(requestApproval, overrides = {}) {
   return {
-    async ask(input) {
-      capture(input)
-      return { answers: [{ id: input.questions[0].id, selected }] }
-    },
+    requestApproval,
+    requestSignal: new AbortController().signal,
+    lifecycleSignal: new AbortController().signal,
+    target,
+    guardian,
+    config: resolveConfig({ manualOverride: 'denied-and-unavailable' }),
+    ...overrides,
   }
 }
 
-test('exact human approval overrides one Guardian denial', async () => {
-  let input
-  const result = await requestManualOverride({
-    service: serviceWith(['仍然批准一次'], value => { input = value }),
-    request, lifecycleSignal: new AbortController().signal, reviewId: 'r1', target, guardian,
-    config: resolveConfig({ manualOverride: 'denied-and-unavailable' }),
-  })
-  assert.equal(result.outcome, 'approved')
-  assert.match(input.questions[0].detail, /rm -rf output/)
+test('standard allowed-once approval overrides exactly one Guardian denial', async () => {
+  let requests = 0
+  let awaiting = 0
+  const result = await requestManualOverride(input(async () => {
+    requests += 1
+    return 'allowed-once'
+  }, { onAwaitingApproval: () => { awaiting += 1 } }))
+  assert.deepEqual(result, { requested: true, outcome: 'approved' })
+  assert.equal(requests, 1)
+  assert.equal(awaiting, 1)
 })
 
-test('denial, malformed consent, and absent service stay closed', async () => {
-  const config = resolveConfig({ manualOverride: 'denied-and-unavailable' })
-  const rejected = await requestManualOverride({
-    service: serviceWith(['保持拒绝']), request, lifecycleSignal: new AbortController().signal,
-    reviewId: 'r2', target, guardian, config,
-  })
-  assert.equal(rejected.outcome, 'rejected')
+test('standard rejection and unavailable answerer remain closed', async () => {
+  const rejected = await requestManualOverride(input(async () => 'rejected'))
+  assert.deepEqual(rejected, { requested: true, outcome: 'rejected' })
 
-  const malformed = await requestManualOverride({
-    service: serviceWith(['仍然批准一次', '保持拒绝']), request, lifecycleSignal: new AbortController().signal,
-    reviewId: 'r3', target, guardian, config,
-  })
-  assert.equal(malformed.outcome, 'rejected')
+  const unavailable = await requestManualOverride(input(async () => 'unavailable'))
+  assert.deepEqual(unavailable, { requested: true, outcome: 'unavailable' })
 
-  const absent = await requestManualOverride({
-    service: undefined, request, lifecycleSignal: new AbortController().signal,
-    reviewId: 'r4', target, guardian, config,
-  })
-  assert.equal(absent.outcome, 'no-service')
+  const disabled = await requestManualOverride(input(async () => 'allowed-once', {
+    config: resolveConfig({ manualOverride: 'never' }),
+  }))
+  assert.deepEqual(disabled, { requested: false, outcome: 'not-configured' })
 })
 
-test('delegated caller and cancellation never become approval', async () => {
-  const delegated = await requestManualOverride({
-    service: { ask: async () => { const error = new Error('child'); error.code = 'DELEGATED_CALLER'; throw error } },
-    request, lifecycleSignal: new AbortController().signal, reviewId: 'r5', target, guardian,
-    config: resolveConfig({ manualOverride: 'denied-and-unavailable' }),
-  })
-  assert.equal(delegated.outcome, 'not-live-root')
-
+test('cancellation, failures, and missing exact generic actions never approve', async () => {
   const controller = new AbortController()
   controller.abort()
-  const cancelled = await requestManualOverride({
-    service: serviceWith(['仍然批准一次']), request, lifecycleSignal: controller.signal,
-    reviewId: 'r6', target, guardian,
-    config: resolveConfig({ manualOverride: 'denied-and-unavailable' }),
-  })
-  assert.equal(cancelled.outcome, 'cancelled')
+  const cancelled = await requestManualOverride(input(async () => 'allowed-once', {
+    lifecycleSignal: controller.signal,
+  }))
+  assert.deepEqual(cancelled, { requested: false, outcome: 'cancelled' })
+
+  const failed = await requestManualOverride(input(async () => { throw new Error('transport failed') }))
+  assert.deepEqual(failed, { requested: true, outcome: 'failed' })
+
+  const missing = await requestManualOverride(input(async () => 'allowed-once', {
+    target: { kind: 'extension-permission', hasExactCall: false },
+  }))
+  assert.deepEqual(missing, { requested: false, outcome: 'missing-exact-action' })
 })

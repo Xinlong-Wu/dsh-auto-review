@@ -9,6 +9,7 @@ function makeSession() {
       { type: 'user/message', seq: 0, data: { id: 'u0', role: 'user', source: { kind: 'user' }, content: [{ type: 'text', text: 'inspect' }] } },
       { type: 'tool/call', seq: 1, data: { turn: 1, step: 1, callId: 'c', name: 'bash', arguments: '{"sandbox_permissions":"danger-full-access","justification":"inspect public docs"}' } },
     ],
+    append(type, data) { const event = { type, seq: this.events.length, time: Date.now(), data }; this.events.push(event); return event },
   }
 }
 

@@ -23,8 +23,13 @@ Reviewer 会看到完整、受字节上限约束的待执行工具参数。请�
 
 ## 安装
 
+从源码目录安装时，先生成被 Git 忽略但会进入 npm 包的 `lib/` 运行时产物：
+
 ```bash
-dsh plugin --profile web add ./dsh-auto-review
+cd dsh-auto-review
+pnpm install
+pnpm build
+dsh plugin --profile web add "$PWD"
 dsh --profile web --dump-config
 ```
 
@@ -205,10 +210,19 @@ Web 保存只写入实际变化的字段；Reviewer route 原子更新，关联�
 
 要求 Node `^22.19.0 || >=24`：
 
+仓库中的 Host、Web Client、测试和构建配置均使用 TypeScript；编译后的 JavaScript 仅写入被忽略的 `lib/`，发布包会包含这些运行时产物。
+
 ```bash
 pnpm install
+pnpm typecheck
+pnpm lint
 pnpm test
+pnpm coverage
+pnpm publint
+pnpm check:no-js
 npm pack --dry-run
+# 或一次执行全部发布门禁
+pnpm verify
 ```
 
 测试覆盖结构化 target、Shell/网络/MCP 分类、一次性 correlation、嵌套动作证据、Guardian 状态、人工覆盖、observer 隔离、JSONL 串行追加/修复/轮转、audit-before-allow、Settings 和 Bundle 元数据。

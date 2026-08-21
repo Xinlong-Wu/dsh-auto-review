@@ -23,8 +23,13 @@ The reviewer receives the complete planned tool arguments within configured byte
 
 ## Install
 
+When installing from a source checkout, first generate the ignored `lib/` runtime artifacts that are included in the npm package:
+
 ```bash
-dsh plugin --profile web add ./dsh-auto-review
+cd dsh-auto-review
+pnpm install
+pnpm build
+dsh plugin --profile web add "$PWD"
 dsh --profile web --dump-config
 ```
 
@@ -205,10 +210,19 @@ The Web card writes only changed fields, updates the reviewer route atomically, 
 
 Requires Node `^22.19.0 || >=24`:
 
+Host, Web Client, tests, and build configuration are all authored in TypeScript. Generated JavaScript exists only under the ignored `lib/` directory, which is included in the published package.
+
 ```bash
 pnpm install
+pnpm typecheck
+pnpm lint
 pnpm test
+pnpm coverage
+pnpm publint
+pnpm check:no-js
 npm pack --dry-run
+# or run every release gate
+pnpm verify
 ```
 
 Tests cover structured targets, Shell/network/MCP classification, one-use correlation, nested action evidence, Guardian lifecycle states, manual override, observer isolation, JSONL serialization/repair/rotation, audit-before-allow, Settings, and Bundle metadata.

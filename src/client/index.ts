@@ -13,24 +13,27 @@ type FieldKey = 'provider' | 'model' | 'timeoutMs' | 'maxOutputTokens' | 'maxEvi
   | 'auditMaxBytes' | 'maxAuditRecordBytes'
 interface Field { readonly key: FieldKey; readonly label: string; readonly type: FieldKind; readonly hint?: string; readonly min?: number; readonly max?: number; readonly options?: readonly (readonly [string, string])[] }
 type Draft = Record<FieldKey, string>
+type StorageKey = Exclude<FieldKey, 'provider' | 'model'> | 'route'
+type FieldGroupId = 'model' | 'scope' | 'evidence' | 'approval' | 'audit'
+interface FieldGroup { readonly id: FieldGroupId; readonly label: string; readonly fields: readonly FieldKey[]; readonly storage: readonly StorageKey[] }
 interface SettingsValue { readonly route?: { readonly provider: string; readonly model: string }; readonly [key: string]: unknown }
 interface SettingsSnapshot extends Omit<SettingsScopeSnapshot<SettingsValue>, 'base' | 'user'> { readonly base?: SettingsValue; readonly user?: Record<string, unknown> }
 type SettingOperation = { readonly field: string; readonly kind: 'unset' } | { readonly field: string; readonly kind: 'set'; readonly value: unknown }
 interface CardProps { useAutoReviewSettings: SnapshotSelectorHook<SettingsScopeSnapshot<SettingsValue>>; save(draft: Draft, resets: string[], touched: string[]): Promise<void> }
 
 const FIELDS = [
-  { key: 'provider', label: '审查 Provider', type: 'text', hint: '留空时复用当前会话的模型路由；必须与 Model 同时设置。' },
-  { key: 'model', label: '审查 Model', type: 'text', hint: '留空时复用当前会话的模型路由；必须与 Provider 同时设置。' },
+  { key: 'provider', label: 'Provider', type: 'text', hint: '留空时复用当前会话的模型路由；必须与 Model 同时设置。' },
+  { key: 'model', label: 'Model', type: 'text', hint: '留空时复用当前会话的模型路由；必须与 Provider 同时设置。' },
   { key: 'timeoutMs', label: '超时（毫秒）', type: 'number', min: 1, max: 120000 },
   { key: 'maxOutputTokens', label: '最大输出 Tokens', type: 'number', min: 64, max: 4096 },
   { key: 'maxEvidenceBytes', label: '最大证据字节数', type: 'number', min: 4096, max: 1048576 },
   { key: 'maxActionBytes', label: '最大动作参数字节数', type: 'number', min: 1024, max: 262144 },
   { key: 'maxTranscriptEntries', label: '最大上下文条目数', type: 'number', min: 1, max: 500 },
   { key: 'maxEntryBytes', label: '单条上下文字节数', type: 'number', min: 256, max: 65536 },
-  { key: 'reviewShell', label: '审查非明确只读 Shell', type: 'boolean' },
-  { key: 'reviewNetwork', label: '审查 Web/网络工具', type: 'boolean' },
-  { key: 'reviewMcp', label: '审查 MCP 工具', type: 'boolean' },
-  { key: 'reviewGenericApproval', label: '审查通用扩展权限', type: 'boolean' },
+  { key: 'reviewShell', label: '非明确只读 Shell', type: 'boolean' },
+  { key: 'reviewNetwork', label: 'Web/网络工具', type: 'boolean' },
+  { key: 'reviewMcp', label: 'MCP 工具', type: 'boolean' },
+  { key: 'reviewGenericApproval', label: '通用扩展权限', type: 'boolean' },
   { key: 'manualOverride', label: '人工覆盖策略', type: 'select', options: [
     ['denied-and-unavailable', '拒绝或 Reviewer 不可用时允许单次审批'],
     ['denied-only', '仅 Guardian 拒绝时允许单次审批'],
@@ -46,13 +49,19 @@ const FIELDS = [
   { key: 'maxAuditRecordBytes', label: '单条审计记录最大字节数', type: 'number', min: 8192, max: 4194304 },
 ] satisfies readonly Field[]
 
+function fieldFor(key: FieldKey): Field {
+  const field = FIELDS.find(item => item.key === key)
+  if (field === undefined) throw new Error(`unknown Auto Review settings field: ${key}`)
+  return field
+}
+
 const FIELD_GROUPS = [
-  ['Reviewer 路由', new Set<FieldKey>(['provider', 'model', 'timeoutMs', 'maxOutputTokens'])],
-  ['审查范围', new Set<FieldKey>(['reviewShell', 'reviewNetwork', 'reviewMcp', 'reviewGenericApproval'])],
-  ['证据预算', new Set<FieldKey>(['maxEvidenceBytes', 'maxActionBytes', 'maxTranscriptEntries', 'maxEntryBytes'])],
-  ['人工审批', new Set<FieldKey>(['manualOverride'])],
-  ['审计', new Set<FieldKey>(['auditEnabled', 'auditPath', 'auditDetail', 'auditMaxBytes', 'maxAuditRecordBytes'])],
-] as const
+  { id: 'model', label: '审查模型', fields: ['provider', 'model', 'timeoutMs', 'maxOutputTokens'], storage: ['route', 'timeoutMs', 'maxOutputTokens'] },
+  { id: 'scope', label: '审查范围', fields: ['reviewShell', 'reviewNetwork', 'reviewMcp', 'reviewGenericApproval'], storage: ['reviewShell', 'reviewNetwork', 'reviewMcp', 'reviewGenericApproval'] },
+  { id: 'evidence', label: '证据预算', fields: ['maxEvidenceBytes', 'maxActionBytes', 'maxTranscriptEntries', 'maxEntryBytes'], storage: ['maxEvidenceBytes', 'maxActionBytes', 'maxTranscriptEntries', 'maxEntryBytes'] },
+  { id: 'approval', label: '人工审批', fields: ['manualOverride'], storage: ['manualOverride'] },
+  { id: 'audit', label: '审计', fields: ['auditEnabled', 'auditPath', 'auditDetail', 'auditMaxBytes', 'maxAuditRecordBytes'], storage: ['auditEnabled', 'auditPath', 'auditDetail', 'auditMaxBytes', 'maxAuditRecordBytes'] },
+] satisfies readonly FieldGroup[]
 
 const cardStyle: React.CSSProperties = {
   border: '1px solid var(--dsw-alias-border-l2)',
@@ -80,16 +89,6 @@ function narrowSnapshot(snapshot: SettingsScopeSnapshot<SettingsValue>): Setting
   }
 }
 
-const buttonStyle: React.CSSProperties = {
-  border: '1px solid var(--dsw-alias-border-l2)',
-  background: 'var(--dsw-alias-bg-layer-3)',
-  color: 'var(--dsw-alias-label-primary)',
-  borderRadius: '8px',
-  padding: '7px 12px',
-  font: 'inherit',
-  cursor: 'pointer',
-}
-
 function valuesToDraft(value: SettingsValue | undefined): Draft {
   const draft = {} as Draft
   for (const field of FIELDS) {
@@ -99,6 +98,21 @@ function valuesToDraft(value: SettingsValue | undefined): Draft {
     draft[field.key] = current === undefined ? '' : String(current)
   }
   return draft
+}
+
+function storageKeyFor(field: FieldKey): StorageKey {
+  return field === 'provider' || field === 'model' ? 'route' : field
+}
+
+function inheritedFieldValue(snapshot: SettingsSnapshot, field: FieldKey): string {
+  const value = field === 'provider' || field === 'model'
+    ? snapshot.base?.route?.[field]
+    : snapshot.base?.[field]
+  return value === undefined ? '' : String(value)
+}
+
+function hasOwn(value: unknown, field: string): boolean {
+  return typeof value === 'object' && value !== null && Object.prototype.hasOwnProperty.call(value, field)
 }
 
 function validateDraft(draft: Draft): string | undefined {
@@ -146,7 +160,7 @@ function AutoReviewSettingsCard(props: CardProps): React.ReactElement {
 
   const edit = (key: FieldKey, value: string): void => {
     setDraft(current => ({ ...current, [key]: value }))
-    const field = key === 'provider' || key === 'model' ? 'route' : key
+    const field = storageKeyFor(key)
     setResets(current => {
       const next = new Set(current)
       next.delete(field)
@@ -156,25 +170,28 @@ function AutoReviewSettingsCard(props: CardProps): React.ReactElement {
     setDirty(true)
     setError('')
   }
-  const reset = (key: FieldKey): void => {
-    if (key === 'provider' || key === 'model') {
-      const inherited = snapshot.base?.route
-      setDraft(current => ({
-        ...current,
-        provider: inherited?.provider ?? '',
-        model: inherited?.model ?? '',
-      }))
-      setResets(current => new Set(current).add('route'))
-      setTouched(current => new Set(current).add('route'))
-    } else {
-      const inherited = snapshot.base?.[key]
-      setDraft(current => ({ ...current, [key]: inherited === undefined ? '' : String(inherited) }))
-      setResets(current => new Set(current).add(key))
-      setTouched(current => new Set(current).add(key))
-    }
+  const resetGroup = (group: FieldGroup): void => {
+    setDraft(current => {
+      const next = { ...current }
+      for (const field of group.fields) next[field] = inheritedFieldValue(snapshot, field)
+      return next
+    })
+    setResets(current => {
+      const next = new Set(current)
+      for (const field of group.storage) next.add(field)
+      return next
+    })
+    setTouched(current => {
+      const next = new Set(current)
+      for (const field of group.storage) next.add(field)
+      return next
+    })
     setDirty(true)
     setError('')
   }
+  const canResetGroup = (group: FieldGroup): boolean => group.storage.some(field => (
+    !resets.has(field) && (touched.has(field) || hasOwn(snapshot.user, field))
+  ))
   const discard = () => {
     setDraft(valuesToDraft(snapshot.value))
     setResets(new Set())
@@ -193,6 +210,7 @@ function AutoReviewSettingsCard(props: CardProps): React.ReactElement {
     try {
       await props.save(draft, [...resets], [...touched])
       setResets(new Set())
+      setTouched(new Set())
       setDirty(false)
     } catch {
       setError('保存失败；Host 拒绝了设置或连接已发生变化。')
@@ -208,41 +226,53 @@ function AutoReviewSettingsCard(props: CardProps): React.ReactElement {
   }
 
   const disabled = !snapshot.writable || saving
-  const renderField = (field: Field) => React.createElement('label', { key: field.key, className: 'auto-review-settings-field', style: fieldStyle },
-    React.createElement('span', null, field.label),
-    field.type === 'select'
-      ? React.createElement('select', {
-          value: draft[field.key], disabled,
-          onChange: (event: React.ChangeEvent<HTMLSelectElement>) => edit(field.key, event.target.value),
-        }, ...(field.options ?? []).map(option => React.createElement('option', { key: option[0], value: option[0] }, option[1])))
-      : field.type === 'boolean'
-        ? React.createElement('input', {
+  const renderField = (field: Field) => field.type === 'boolean'
+    ? React.createElement('label', { key: field.key, className: 'auto-review-settings-toggle' },
+        React.createElement('span', { className: 'auto-review-settings-toggle-copy' },
+          React.createElement('span', { className: 'auto-review-settings-label' }, field.label),
+          field.hint === undefined ? null : React.createElement('small', null, field.hint)),
+        React.createElement('span', { className: 'auto-review-switch' },
+          React.createElement('input', {
             checked: draft[field.key] === 'true', type: 'checkbox', disabled,
             onChange: (event: React.ChangeEvent<HTMLInputElement>) => edit(field.key, event.target.checked ? 'true' : 'false'),
-          })
-        : React.createElement('input', {
-            value: draft[field.key], type: field.type, min: field.min, max: field.max,
-            disabled, style: inputStyle,
-            onChange: (event: React.ChangeEvent<HTMLInputElement>) => edit(field.key, event.target.value),
           }),
-    field.hint === undefined ? null : React.createElement('small', null, field.hint),
-    React.createElement('button', { type: 'button', disabled, className: 'auto-review-reset', style: { ...buttonStyle, alignSelf: 'flex-start' }, onClick: () => reset(field.key) }, '重置为组合配置'))
+          React.createElement('span', { className: 'auto-review-switch-track', 'aria-hidden': true },
+            React.createElement('span', { className: 'auto-review-switch-thumb' }))))
+    : React.createElement('label', { key: field.key, className: 'auto-review-settings-field', style: fieldStyle },
+        React.createElement('span', { className: 'auto-review-settings-label' }, field.label),
+        field.type === 'select'
+          ? React.createElement('select', {
+              value: draft[field.key], disabled,
+              onChange: (event: React.ChangeEvent<HTMLSelectElement>) => edit(field.key, event.target.value),
+            }, ...(field.options ?? []).map(option => React.createElement('option', { key: option[0], value: option[0] }, option[1])))
+          : React.createElement('input', {
+              value: draft[field.key], type: field.type, min: field.min, max: field.max,
+              disabled, style: inputStyle,
+              onChange: (event: React.ChangeEvent<HTMLInputElement>) => edit(field.key, event.target.value),
+            }),
+        field.hint === undefined ? null : React.createElement('small', null, field.hint))
 
   return React.createElement('section', { className: 'auto-review-settings', 'data-plugin': 'dsh-auto-review' },
     React.createElement('button', {
       type: 'button', className: 'auto-review-disclosure', 'aria-expanded': open,
       'aria-label': `${open ? '折叠' : '展开'} Auto Review 设置`, onClick: () => setOpen(value => !value),
     },
-    React.createElement('span', { className: 'auto-review-disclosure-title' }, 'Auto Review'),
-    React.createElement('span', { className: 'auto-review-disclosure-summary' }, 'Guardian、人工单次审批和审计设置'),
+    React.createElement('span', { className: 'auto-review-settings-head-text' },
+      React.createElement('span', { className: 'auto-review-disclosure-title' }, 'Auto Review'),
+      React.createElement('span', { className: 'auto-review-disclosure-summary' }, 'Guardian、人工单次审批和审计设置')),
     dirty ? React.createElement('span', { className: 'auto-review-badge' }, '未保存') : null,
     React.createElement('span', { className: 'auto-review-chevron', 'data-open': open, 'aria-hidden': true }, '⌄')),
     open
       ? React.createElement('div', { className: 'auto-review-body' },
           React.createElement('div', { className: 'auto-review-settings-groups' },
-            ...FIELD_GROUPS.map(([label, keys]) => React.createElement('section', { key: label, className: 'auto-review-settings-group' },
-              React.createElement('h4', null, label),
-              ...FIELDS.filter(field => keys.has(field.key)).map(renderField)))),
+            ...FIELD_GROUPS.map(group => React.createElement('section', { key: group.id, className: 'auto-review-settings-group' },
+              React.createElement('div', { className: 'auto-review-settings-group-head' },
+                React.createElement('h4', null, group.label),
+                canResetGroup(group)
+                  ? React.createElement('button', { type: 'button', disabled, className: 'auto-review-reset', onClick: () => resetGroup(group) }, '重置为组合配置')
+                  : null),
+              React.createElement('div', { className: 'auto-review-settings-group-fields' },
+                ...group.fields.map(fieldFor).map(renderField))))),
           error === '' ? null : React.createElement('p', { role: 'alert', className: 'auto-review-error' }, error),
           React.createElement('div', { className: 'auto-review-actions' },
             React.createElement('button', { type: 'button', disabled: disabled || !dirty, onClick: save }, saving ? '保存中…' : '保存'),
@@ -276,10 +306,15 @@ function apply(ctx: ClientContext): void {
             : { provider: draft.provider.trim(), model: draft.model.trim() }
           const currentRoute = before.value?.route
           const routeChanged = JSON.stringify(desiredRoute) !== JSON.stringify(currentRoute)
-          if (touchedSet.has('route') && (resetSet.has('route') || routeChanged)) {
-            operations.push(resetSet.has('route') || desiredRoute === undefined
-              ? { field: 'route', kind: 'unset' }
-              : { field: 'route', kind: 'set', value: desiredRoute })
+          const routeOverridden = hasOwn(before.user, 'route')
+          if (touchedSet.has('route')) {
+            if (resetSet.has('route')) {
+              if (routeOverridden) operations.push({ field: 'route', kind: 'unset' })
+            } else if (desiredRoute === undefined) {
+              if (routeOverridden) operations.push({ field: 'route', kind: 'unset' })
+            } else if (routeChanged) {
+              operations.push({ field: 'route', kind: 'set', value: desiredRoute })
+            }
           }
 
           const numericOperations: SettingOperation[] = []

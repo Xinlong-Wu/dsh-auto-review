@@ -6,7 +6,7 @@
 
 Host configuration combines Bundle defaults, environment variables, and the `auto-review` Settings namespace. Web changes affect later Reviews only; an in-flight Review keeps the immutable snapshot captured at start.
 
-The card appears under **Settings → Plugins → Auto Review** and is collapsed by default. Its body groups reviewer route, review scope, evidence budgets, manual approval, and audit fields. Save sends changed fields only, updates `provider/model` as one atomic `route`, orders related limits safely, verifies the resulting snapshot, and rolls back failures.
+The card appears under **Settings → Plugins → Auto Review** and is collapsed by default. Its body groups review model settings, review scope, evidence budgets, manual approval, and audit fields. Save sends changed fields only, updates `provider/model` as one atomic `route`, orders related limits safely, verifies the resulting snapshot, and rolls back failures.
 
 ## Fields
 

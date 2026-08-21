@@ -2,7 +2,7 @@ import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 
-async function loadClient() {
+async function loadClient(options = {}) {
   const source = await readFile(new URL('../lib/client.js', import.meta.url), 'utf8')
   let handoff
   const previous = globalThis.window
@@ -14,9 +14,18 @@ async function loadClient() {
     else globalThis.window = previous
   }
   const requested = []
+  const states = []
+  let stateIndex = 0
   const React = {
     createElement: (type, props, ...children) => ({ type, props, children }),
-    useState: initial => [typeof initial === 'function' ? initial() : initial, () => {}],
+    useState(initial) {
+      const index = stateIndex++
+      const initialValue = typeof initial === 'function' ? initial() : initial
+      states[index] = Object.prototype.hasOwnProperty.call(options.stateOverrides ?? {}, index)
+        ? options.stateOverrides[index]
+        : initialValue
+      return [states[index], update => { states[index] = typeof update === 'function' ? update(states[index]) : update }]
+    },
     useEffect: () => {},
   }
   const plugin = handoff.factory(name => {
@@ -24,7 +33,7 @@ async function loadClient() {
     if (name === 'react') return React
     throw new Error(`unexpected client require: ${name}`)
   })
-  return { handoff, plugin, requested }
+  return { handoff, plugin, requested, states }
 }
 
 function clientContext(inject) {
@@ -34,6 +43,43 @@ function clientContext(inject) {
     slots: { inject: () => {} },
     effect(installer) { return installer() },
   }
+}
+
+function descendants(node) {
+  if (node === null || node === undefined || typeof node !== 'object') return []
+  const children = Array.isArray(node) ? node : node.children ?? []
+  return [node, ...children.flatMap(descendants)]
+}
+
+function textOf(node) {
+  if (typeof node === 'string' || typeof node === 'number') return String(node)
+  if (node === null || node === undefined || typeof node !== 'object') return ''
+  return (Array.isArray(node) ? node : node.children ?? []).map(textOf).join('')
+}
+
+async function renderSettingsCard(snapshot, options = {}) {
+  const loaded = await loadClient(options)
+  let optionalCallback
+  loaded.plugin.apply(clientContext((_deps, callback) => { optionalCallback = callback }))
+  let slotCallback
+  let registration
+  const settings = {
+    getSnapshot: () => snapshot,
+    subscribe: () => () => {},
+    async set() {},
+    async unset() {},
+  }
+  const slots = {
+    inject(_name, callback) { slotCallback = callback },
+    register(slotOptions, component) { registration = { slotOptions, component }; return () => {} },
+  }
+  optionalCallback({ settingsScope: { bind: () => settings }, get: () => slots })
+  slotCallback()
+  const node = registration.component({
+    useAutoReviewSettings: selector => selector(snapshot),
+    save: registration.slotOptions.inject().save,
+  })
+  return { ...loaded, node }
 }
 
 test('client artifact registers the expected module and only requires React', async () => {
@@ -139,6 +185,51 @@ test('client tolerates settingsScope without slots', async () => {
   let optionalCallback
   plugin.apply(clientContext((_deps, callback) => { optionalCallback = callback }))
   assert.doesNotThrow(() => optionalCallback({ settingsScope: { bind: () => ({}) }, get: () => undefined }))
+})
+
+test('expanded settings use two-line heading, single-column groups, conditional group resets, and switches', async () => {
+  const base = {
+    route: { provider: 'base-provider', model: 'base-model' },
+    timeoutMs: 30000, maxOutputTokens: 600,
+    maxEvidenceBytes: 131072, maxActionBytes: 32768, maxTranscriptEntries: 80, maxEntryBytes: 8192,
+    reviewShell: true, reviewNetwork: true, reviewMcp: true, reviewGenericApproval: true,
+    manualOverride: 'denied-and-unavailable', auditEnabled: true, auditPath: '', auditDetail: 'summary',
+    auditMaxBytes: 16777216, maxAuditRecordBytes: 262144,
+  }
+  const inherited = await renderSettingsCard({
+    status: 'ready', value: base, base, user: {}, revision: 1, writable: true, mode: 'host',
+  }, { stateOverrides: { 6: true } })
+  assert.equal(descendants(inherited.node).filter(node => node?.type === 'button' && textOf(node) === '重置为组合配置').length, 0)
+
+  const value = { ...base, route: { provider: 'user-provider', model: 'user-model' }, reviewShell: false }
+  const overridden = await renderSettingsCard({
+    status: 'ready', value, base, user: { route: value.route, reviewShell: false }, revision: 2, writable: true, mode: 'host',
+  }, { stateOverrides: { 6: true } })
+  const header = overridden.node.children[0]
+  const headText = header.children[0]
+  assert.equal(headText.props.className, 'auto-review-settings-head-text')
+  assert.deepEqual(headText.children.map(textOf), ['Auto Review', 'Guardian、人工单次审批和审计设置'])
+
+  const groups = descendants(overridden.node).filter(node => node?.props?.className === 'auto-review-settings-group')
+  assert.deepEqual(groups.map(group => textOf(group.children[0].children[0])), ['审查模型', '审查范围', '证据预算', '人工审批', '审计'])
+  assert.equal(groups.every(group => group.children[1].props.className === 'auto-review-settings-group-fields'), true)
+  const modelLabels = descendants(groups[0]).filter(node => node?.props?.className === 'auto-review-settings-label').map(textOf)
+  assert.deepEqual(modelLabels.slice(0, 2), ['Provider', 'Model'])
+  assert.doesNotMatch(textOf(groups[0]), /审查 Provider|审查 Model/)
+
+  const resetButtons = descendants(overridden.node).filter(node => node?.type === 'button' && textOf(node) === '重置为组合配置')
+  assert.equal(resetButtons.length, 2)
+  const modelReset = descendants(groups[0]).find(node => node?.type === 'button' && textOf(node) === '重置为组合配置')
+  modelReset.props.onClick()
+  assert.equal(overridden.states[0].provider, 'base-provider')
+  assert.equal(overridden.states[0].model, 'base-model')
+  assert.deepEqual([...overridden.states[1]].sort(), ['maxOutputTokens', 'route', 'timeoutMs'])
+  assert.deepEqual([...overridden.states[2]].sort(), ['maxOutputTokens', 'route', 'timeoutMs'])
+
+  const scopeSwitches = descendants(groups[1]).filter(node => node?.props?.className === 'auto-review-settings-toggle')
+  assert.equal(scopeSwitches.length, 4)
+  assert.equal(scopeSwitches.every(node => descendants(node).some(child => child?.type === 'input' && child.props.type === 'checkbox')), true)
+  assert.equal(scopeSwitches.every(node => descendants(node).some(child => child?.props?.className === 'auto-review-switch-track')), true)
 })
 
 test('settings and Guardian cards are collapsed by default', async () => {

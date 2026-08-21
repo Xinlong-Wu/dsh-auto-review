@@ -37,7 +37,7 @@ Bundle 保留 DSH 自带的 `read-only`、`workspace-write`、`danger-full-acces
 
 ## 快速配置
 
-可在 **设置 → 插件 → Auto Review** 中配置。设置卡默认折叠；展开后按 Reviewer 路由、审查范围、证据预算、人工审批和审计分组。保存仅写实际变化的字段，Reviewer route 原子更新，失败时回滚。
+可在 **设置 → 插件 → Auto Review** 中配置。设置卡默认折叠；展开后按审查模型、审查范围、证据预算、人工审批和审计分组。保存仅写实际变化的字段，Reviewer route 原子更新，失败时回滚。
 
 也可使用环境变量：
 

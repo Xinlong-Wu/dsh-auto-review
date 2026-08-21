@@ -6,7 +6,7 @@
 
 Auto Review 的 Host 配置由 Bundle 默认值、环境变量和 `auto-review` Settings namespace 组合。Web 设置只影响之后开始的 Review；已经开始的 Review 使用启动时捕获的不可变快照。
 
-Web 卡位于 **设置 → 插件 → Auto Review**，默认折叠。展开后按以下分组显示字段：Reviewer 路由、审查范围、证据预算、人工审批、审计。保存只提交已修改字段；`provider/model` 作为一个 `route` 原子更新；相关数值上限按可验证的安全顺序写入，失败时回滚。
+Web 卡位于 **设置 → 插件 → Auto Review**，默认折叠。展开后按以下分组显示字段：审查模型、审查范围、证据预算、人工审批、审计。保存只提交已修改字段；`provider/model` 作为一个 `route` 原子更新；相关数值上限按可验证的安全顺序写入，失败时回滚。
 
 ## 字段
 

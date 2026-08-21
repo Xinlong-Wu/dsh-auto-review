@@ -37,7 +37,7 @@ The Bundle preserves DSH's `read-only`, `workspace-write`, and `danger-full-acce
 
 ## Quick configuration
 
-Open **Settings → Plugins → Auto Review**. The card is collapsed by default; its expanded body groups reviewer route, review scope, evidence budgets, manual approval, and audit settings. Save writes changed fields only, updates the reviewer route atomically, and rolls back failed transactions.
+Open **Settings → Plugins → Auto Review**. The card is collapsed by default; its expanded body groups review model settings, review scope, evidence budgets, manual approval, and audit settings. Save writes changed fields only, updates the reviewer route atomically, and rolls back failed transactions.
 
 Environment variables are also supported:
 

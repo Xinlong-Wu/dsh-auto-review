@@ -179,7 +179,7 @@ function safeReaderOptions(name: ReaderName, args: readonly string[]): boolean {
       if (!long.has(arg)) return false
       continue
     }
-    if (![...arg.slice(1)].every(flag => compact.includes(flag))) return false
+    if (!arg.slice(1).split('').every(flag => compact.includes(flag))) return false
   }
   return true
 }

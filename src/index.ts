@@ -2,18 +2,15 @@ import { randomUUID } from 'node:crypto'
 import type { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import type { Session } from '@deepseek-ai/dsh-session'
-import type { ApprovalOutcome, ApprovalRequest } from '@deepseek-ai/dsh-user-approval'
-import type { PreToolDecision, ToolExecution } from '@deepseek-ai/dsh-tools'
-import type {} from '@deepseek-ai/dsh-agent'
+import type { ApprovalRequest } from '@deepseek-ai/dsh-user-approval'
 import type {} from '@deepseek-ai/dsh-fs'
 import { MessageId } from '@deepseek-ai/dsh-llm'
 import type {} from '@deepseek-ai/dsh-permission-presets'
 import type {} from '@deepseek-ai/dsh-sandbox-policy'
 import type {} from '@deepseek-ai/dsh-settings'
 import type {} from '@deepseek-ai/dsh-tools'
-import type {} from '@deepseek-ai/dsh-user-approval'
 import type {} from '@deepseek-ai/dsh-user-questions'
-import type { ConfigInput, SettingsValue } from './config.js'
+import type { ConfigInput } from './config.js'
 import type { OrchestrationResult } from './orchestrator.js'
 import type { ReviewTarget } from './targets.js'
 import {
@@ -136,7 +133,7 @@ export function apply(ctx: Context, inputConfig: ConfigInput = {}): void {
   ctx.effect(() => async () => {
     lifecycle.abort(new Error('auto-review plugin disposed'))
     pendingTargets.clear()
-    await Promise.allSettled([...active])
+    await Promise.allSettled(active)
     await audit.dispose()
   }, 'auto-review: abort and drain active reviews and audit')
 

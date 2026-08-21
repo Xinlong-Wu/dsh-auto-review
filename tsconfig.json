@@ -17,9 +17,9 @@
     "forceConsistentCasingInFileNames": true,
     "allowImportingTsExtensions": true,
     "rewriteRelativeImportExtensions": true,
-    "allowJs": true,
+    "allowJs": false,
     "checkJs": false
   },
-  "include": ["src/*.js", "src/*.ts"],
-  "exclude": ["src/client", "src/client.js"]
+  "include": ["src/*.ts"],
+  "exclude": ["src/client"]
 }

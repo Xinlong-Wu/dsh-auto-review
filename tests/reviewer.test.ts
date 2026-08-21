@@ -1,4 +1,4 @@
-import test from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import { reviewEvidence } from '../src/reviewer.js'
 import { resolveConfig } from '../src/config.js'

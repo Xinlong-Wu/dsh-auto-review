@@ -13,8 +13,10 @@ export default defineConfig({
   dts: false,
   sourcemap: true,
   clean: false,
-  external: externals,
-  noExternal: (specifier: string) => externals.includes(specifier) ? undefined : true,
+  deps: {
+    neverBundle: externals,
+    alwaysBundle: (specifier: string) => externals.includes(specifier) ? undefined : true,
+  },
   outputOptions: {
     entryFileNames: 'client.js',
     banner: `window.__ModuleLoader__.load({ id: ${JSON.stringify(id)}, factory: (require) => {`,

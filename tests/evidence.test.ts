@@ -1,4 +1,4 @@
-import test from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import { buildEvidence, findPlannedAction, truncateUtf8, utf8Bytes } from '../src/evidence.js'
 import { resolveConfig } from '../src/config.js'

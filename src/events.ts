@@ -13,6 +13,7 @@ export interface AutoReviewStartData {
   readonly toolName: string
   readonly targetKind: string
   readonly targetSummary: string
+  readonly trajectoryEnabled?: boolean
   readonly startedAt: number
 }
 

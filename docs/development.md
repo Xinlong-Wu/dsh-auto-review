@@ -5,7 +5,7 @@
 ## 架构
 
 - Host：`src/index.ts` 连接 `tools/pre-execute` 和 `approval/request`；`orchestrator.ts` 管理 Guardian、原生人工审批、审计和生命周期；`targets.ts`/`evidence.ts` 构造有界证据；`audit.ts` 写最终 JSONL。
-- Client：设置卡注册到 `settings.plugin.item`；`src/client/review.ts` 注册 Chat 与 Trajectory Conversation definitions，并在 `conversation.chat.node` 渲染默认折叠卡。
+- Client：设置卡注册到 `settings.plugin.item`；`src/client/review.ts` 注册 Chat 与 Trajectory Conversation definitions；正常使用标准 `tool-call` 与 `tool.call.toolview / auto_review`，并保留默认折叠的专用 fallback 卡。
 - Host/Client 通过 durable Session events 共享最小 JSON 数据，不跨边界传递 live object。
 
 ## TypeScript-only 工作流
@@ -25,7 +25,12 @@ npm pack --dry-run
 
 `pnpm verify` 执行发布门禁。Git 不跟踪 `.js/.mjs/.cjs`；运行时产物仅生成到被忽略但会发布的 `lib/`。
 
-Client bundle 使用 DSH ModuleLoader，React 为 external；官方 rc.7 类型来自 runtime、settings、slots、conversation 和 trajectory peer dependencies。
+Client bundle 使用 DSH ModuleLoader，React 和 UI primitives 为 external；官方 rc.7 类型来自 runtime、settings、slots、conversation、tool 和 trajectory peer dependencies。
+
+## CI 与 npm 发布
+
+- `.github/workflows/ci.yml` 在目标为 `main`/`master` 的 Pull Request，以及这两个分支的新 push 上执行 `pnpm verify` 和 coverage。
+- `.github/workflows/publish.yml` 响应严格稳定语义版本 tag `vX.Y.Z`。tag 必须与 `package.json` 版本一致，验证通过后使用仓库 Secret `TOKEN` 发布 `dsh-auto-review-plugin`，npm dist-tag 固定为 `latest`。
 
 ## 测试重点
 

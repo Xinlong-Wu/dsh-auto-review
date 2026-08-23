@@ -42,7 +42,7 @@ test('orchestrator emits one live pair and persists one final allow record', asy
   const records = []
   const result = await orchestrateReview({
     ...value,
-    config: resolveConfig({ auditEnabled: true, manualOverride: 'never' }),
+    config: resolveConfig({ auditEnabled: true, manualOverride: 'never', trajectoryEnabled: true }),
     lifecycleSignal: new AbortController().signal,
     audit: { async append(record) { records.push(record); return { persisted: true, disabled: false, path: '/audit' } } },
     requestApproval: async () => 'rejected',
@@ -53,6 +53,7 @@ test('orchestrator emits one live pair and persists one final allow record', asy
   assert.deepEqual(value.observed.map(entry => entry[0]), ['auto-review/started', 'auto-review/completed'])
   assert.equal(value.observed[1][1].auditPersisted, true)
   assert.deepEqual(value.appended.map(entry => entry[0]), ['auto-review/start', 'auto-review/end'])
+  assert.equal(value.appended[0][1].trajectoryEnabled, true)
   assert.equal('rationale' in value.appended[1][1], false)
   assert.equal('arguments' in value.appended[0][1], false)
 })

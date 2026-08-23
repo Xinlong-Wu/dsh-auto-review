@@ -1,8 +1,14 @@
 {
-  "name": "dsh-auto-review",
+  "name": "dsh-auto-review-plugin",
   "version": "0.4.0",
   "description": "Codex-style Guardian reviews, audit, and manual override for DeepSeek Harness",
   "type": "module",
+  "packageManager": "pnpm@11.22.0",
+  "publishConfig": {
+    "access": "public",
+    "tag": "latest",
+    "registry": "https://registry.npmjs.org/"
+  },
   "main": "lib/index.js",
   "types": "lib/index.d.ts",
   "exports": {
@@ -36,6 +42,7 @@
         "@deepseek-ai/dsh-client-ui-settings",
         "@deepseek-ai/dsh-client-ui-settings-plugins",
         "@deepseek-ai/dsh-client-ui-slots",
+        "@deepseek-ai/dsh-client-ui-primitives",
         "@deepseek-ai/dsh-client-ui-trajectory"
       ]
     }
@@ -67,6 +74,8 @@
     "@deepseek-ai/dsh-client-ui-settings": "0.1.0-rc.7",
     "@deepseek-ai/dsh-client-ui-settings-plugins": "0.1.0-rc.7",
     "@deepseek-ai/dsh-client-ui-slots": "0.1.0-rc.7",
+    "@deepseek-ai/dsh-client-ui-primitives": "0.1.0-rc.7",
+    "@deepseek-ai/dsh-client-ui-tool": "0.1.0-rc.7",
     "@deepseek-ai/dsh-client-ui-trajectory": "0.1.0-rc.7",
     "@deepseek-ai/dsh-fs": "0.1.0-rc.7",
     "@deepseek-ai/dsh-llm": "0.1.0-rc.7",
@@ -85,6 +94,9 @@
     },
     "@deepseek-ai/dsh-settings": {
       "optional": true
+    },
+    "@deepseek-ai/dsh-client-ui-tool": {
+      "optional": true
     }
   },
   "dependencies": {
@@ -98,6 +110,8 @@
     "@deepseek-ai/dsh-client-ui-settings": "0.1.0-rc.7",
     "@deepseek-ai/dsh-client-ui-settings-plugins": "0.1.0-rc.7",
     "@deepseek-ai/dsh-client-ui-slots": "0.1.0-rc.7",
+    "@deepseek-ai/dsh-client-ui-primitives": "0.1.0-rc.7",
+    "@deepseek-ai/dsh-client-ui-tool": "0.1.0-rc.7",
     "@deepseek-ai/dsh-client-ui-trajectory": "0.1.0-rc.7",
     "@deepseek-ai/dsh-fs": "0.1.0-rc.7",
     "@deepseek-ai/dsh-llm": "0.1.0-rc.7",

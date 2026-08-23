@@ -20,26 +20,26 @@ The plugin appends minimal log-only Session events:
 - `auto-review/status`, currently `awaiting-manual-approval`
 - `auto-review/end`
 
-They contain review/call identity, tool name, target kind, bounded summary, timing, enum-like statuses, duration, and audit status. They never contain raw arguments, evidence, credentials, query values, or Guardian rationale.
+They contain review/call identity, tool name, target kind, bounded summary, the per-review Trajectory boolean, timing, enum-like statuses, duration, and audit status. They never contain raw arguments, evidence, credentials, query values, or Guardian rationale.
 
 These events power Web replay but do not change JSONL rules: JSONL still receives exactly one `auto-review/final` per Review.
 
 ## Chat card
 
-Conversation definitions aggregate one lifecycle into one `auto-review` Chat node. Its card is collapsed by default. The header shows `Guardian Review`, bounded target summary, and Reviewing / Awaiting approval / Approved / Allowed once / Denied / Cancelled / Unavailable.
+In a normal DSH Web composition, Conversation definitions project one lifecycle as a standard `tool-call` Chat node and register a Guardian-specific view at `tool.call.toolview / auto_review`. If that Tool View declaration is unavailable, the plugin restores its dedicated `auto-review` fallback card. Both are collapsed by default and show `Guardian Review`, bounded target summary, and Reviewing / Awaiting approval / Approved / Allowed once / Denied / Cancelled / Unavailable.
 
 Expanding shows tool, target kind, Guardian status, risk, authorization, manual approval, audit, and duration. Full commands, URL arguments, evidence, and free-form rationale are deliberately absent.
 
 ## Trajectory stage
 
-The same lifecycle is projected to the `trajectory` target:
+No `trajectory` contribution is emitted by default. The same lifecycle is projected to Trajectory only when that Review captured `trajectoryEnabled: true` at start:
 
-- before completion it is a synthetic `RunningToolCall` named `Guardian Review`;
+- before completion it is a synthetic `RunningToolCall` with wire name `auto_review` and display title `Guardian Review`;
 - after completion it updates to a synthetic `ToolResultNode`;
 - Host timestamps provide real duration to the official Trajectory renderer;
 - call args/result contain summary and target kind only.
 
-This creates a distinct review stage without pretending it was a real main-agent tool call.
+This does not pretend the review was a real main-agent tool call. Current DSH does not retain Step location for third-party standalone settled Tools, so enabled nodes are laid out as orphan tools and may sit outside the original timeline. Setting changes affect later Reviews only.
 
 ## Cancellation and failures
 

@@ -6,7 +6,7 @@
 
 Auto Review 的 Host 配置由 Bundle 默认值、环境变量和 `auto-review` Settings namespace 组合。Web 设置只影响之后开始的 Review；已经开始的 Review 使用启动时捕获的不可变快照。
 
-Web 卡位于 **设置 → 插件 → Auto Review**，默认折叠。展开后按以下分组显示字段：审查模型、审查范围、证据预算、人工审批、审计。保存只提交已修改字段；`provider/model` 作为一个 `route` 原子更新；相关数值上限按可验证的安全顺序写入，失败时回滚。
+Web 卡位于 **设置 → 插件 → Auto Review**，默认折叠。展开后按以下分组显示字段：审查模型、审查范围、证据预算、人工审批、Trajectory、审计。保存只提交已修改字段；`provider/model` 作为一个 `route` 原子更新；相关数值上限按可验证的安全顺序写入，失败时回滚。
 
 ## 字段
 
@@ -23,6 +23,7 @@ Web 卡位于 **设置 → 插件 → Auto Review**，默认折叠。展开后�
 | `reviewNetwork` | `true` | 审查已知 Web/网络工具 |
 | `reviewMcp` | `true` | 审查 `mcp__*` |
 | `reviewGenericApproval` | `true` | 审查其他扩展产生的 approval request |
+| `trajectoryEnabled` | `false` | 开启后将 Guardian Review 作为 standalone/orphan tool 显示在 Trajectory |
 | `manualOverride` | `denied-and-unavailable` | 见下表 |
 | `auditEnabled` | `true` | 启用最终 JSONL 审计 |
 | `auditPath` | `${DSH_HOME}/audit/auto-review.jsonl` | 私有非空路径 |

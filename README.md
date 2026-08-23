@@ -19,6 +19,8 @@
 
 ## 安装
 
+npm 包名为 `dsh-auto-review-plugin`；插件运行时身份仍为 `dsh-auto-review`。
+
 ```bash
 cd dsh-auto-review
 pnpm install
@@ -37,7 +39,7 @@ Bundle 保留 DSH 自带的 `read-only`、`workspace-write`、`danger-full-acces
 
 ## 快速配置
 
-可在 **设置 → 插件 → Auto Review** 中配置。设置卡默认折叠；展开后按审查模型、审查范围、证据预算、人工审批和审计分组。保存仅写实际变化的字段，Reviewer route 原子更新，失败时回滚。
+可在 **设置 → 插件 → Auto Review** 中配置。设置卡默认折叠；展开后按审查模型、审查范围、证据预算、人工审批、Trajectory 和审计分组。保存仅写实际变化的字段，Reviewer route 原子更新，失败时回滚。
 
 也可使用环境变量：
 
@@ -53,7 +55,7 @@ Provider 与 Model 必须同时设置或同时留空。完整字段、默认值�
 ## 审查体验
 
 1. 明确、安全且位于 workspace 内的只读操作可直接执行。
-2. 其他目标进入 Guardian Review，并在 Trajectory 中显示为独立阶段。
+2. 其他目标进入 Guardian Review；默认只显示在 Chat，可通过 `trajectoryEnabled` 将其作为 standalone/orphan tool 加入 Trajectory。
 3. Guardian 拒绝或不可用且策略允许时，DSH 显示原生单次审批面板。
 4. Chat 中保留一个默认折叠的 **Guardian Review** 卡片；展开后可查看风险、授权、人工审批、审计和耗时等摘要。
 5. JSONL 每次审查仍只写一条最终记录。

@@ -4,6 +4,8 @@ import { readFile } from 'node:fs/promises'
 
 const patch = await readFile(new URL('../cordis.patch.yml', import.meta.url), 'utf8')
 const manifest = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'))
+const ciWorkflow = await readFile(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8')
+const publishWorkflow = await readFile(new URL('../.github/workflows/publish.yml', import.meta.url), 'utf8')
 
 test('bundle keeps existing presets and adds read-only auto-review', () => {
   for (const preset of ['read-only:', 'auto-review:', 'workspace-write:', 'danger-full-access:']) {
@@ -15,6 +17,12 @@ test('bundle keeps existing presets and adds read-only auto-review', () => {
 })
 
 test('bundle inserts the Host row and publishes a Web client entry', () => {
+  assert.equal(manifest.name, 'dsh-auto-review-plugin')
+  assert.deepEqual(manifest.publishConfig, {
+    access: 'public',
+    tag: 'latest',
+    registry: 'https://registry.npmjs.org/',
+  })
   assert.match(patch, /id: auto-review\n\s+name: dsh-auto-review/)
   assert.equal(manifest.dsh.bundle.patch, './cordis.patch.yml')
   assert.equal(manifest.dsh.client.platform, 'web')
@@ -24,4 +32,16 @@ test('bundle inserts the Host row and publishes a Web client entry', () => {
   })
   assert.ok(manifest.files.includes('README.md'))
   assert.ok(manifest.files.includes('README.en.md'))
+})
+
+test('GitHub Actions verifies branches and publishes stable tags with TOKEN', () => {
+  assert.match(ciWorkflow, /pull_request:/)
+  assert.match(ciWorkflow, /push:/)
+  assert.match(ciWorkflow, /- main/)
+  assert.match(ciWorkflow, /pnpm verify/)
+  assert.match(ciWorkflow, /pnpm coverage/)
+  assert.match(publishWorkflow, /tags:\n\s+- 'v\*\.\*\.\*'/)
+  assert.match(publishWorkflow, /secrets\.TOKEN/)
+  assert.match(publishWorkflow, /npm publish --access public --tag latest/)
+  assert.match(publishWorkflow, /Tag version \$tag does not match package\.json version \$version/)
 })

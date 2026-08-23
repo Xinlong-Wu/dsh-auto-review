@@ -5,7 +5,7 @@
 ## Architecture
 
 - Host: `src/index.ts` connects `tools/pre-execute` and `approval/request`; `orchestrator.ts` owns Guardian, native manual approval, audit, and lifecycle; `targets.ts`/`evidence.ts` build bounded evidence; `audit.ts` writes final JSONL.
-- Client: the settings card registers in `settings.plugin.item`; `src/client/review.ts` registers Chat and Trajectory Conversation definitions and renders a default-collapsed card in `conversation.chat.node`.
+- Client: the settings card registers in `settings.plugin.item`; `src/client/review.ts` registers Chat and Trajectory Conversation definitions; normal rendering uses standard `tool-call` plus `tool.call.toolview / auto_review`, with a default-collapsed dedicated fallback card retained.
 - Host and Client share minimal JSON through durable Session events; live objects never cross the boundary.
 
 ## TypeScript-only workflow
@@ -25,7 +25,12 @@ npm pack --dry-run
 
 `pnpm verify` runs the release gates. Git tracks no `.js/.mjs/.cjs`; runtime artifacts are generated only under ignored, publishable `lib/`.
 
-The Client bundle uses DSH ModuleLoader with React external. Official rc.7 types come from runtime, settings, slots, conversation, and trajectory peer dependencies.
+The Client bundle uses DSH ModuleLoader with React and UI primitives external. Official rc.7 types come from runtime, settings, slots, conversation, tool, and trajectory peer dependencies.
+
+## CI and npm publishing
+
+- `.github/workflows/ci.yml` runs `pnpm verify` and coverage for Pull Requests targeting `main`/`master` and for new pushes to either branch.
+- `.github/workflows/publish.yml` responds to strict stable semantic-version tags in the form `vX.Y.Z`. The tag must match `package.json`; after verification it publishes `dsh-auto-review-plugin` with repository Secret `TOKEN` and npm dist-tag `latest`.
 
 ## Test focus
 

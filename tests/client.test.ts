@@ -28,9 +28,16 @@ async function loadClient(options = {}) {
     },
     useEffect: () => {},
   }
+  const jsx = (type, props = {}, key) => {
+    const { children, ...rest } = props
+    return { type, props: { ...rest, ...(key === undefined ? {} : { key }) }, children: children === undefined ? [] : Array.isArray(children) ? children : [children] }
+  }
+  const primitives = new Proxy({}, { get: (_target, key) => function Primitive(props) { return jsx(String(key), props) } })
   const plugin = handoff.factory(name => {
     requested.push(name)
     if (name === 'react') return React
+    if (name === 'react/jsx-runtime') return { jsx, jsxs: jsx, Fragment: 'Fragment' }
+    if (name === '@deepseek-ai/dsh-client-ui-primitives') return primitives
     throw new Error(`unexpected client require: ${name}`)
   })
   return { handoff, plugin, requested, states }
@@ -40,7 +47,7 @@ function clientContext(inject) {
   return {
     inject,
     conversationEvents: { register: () => () => {} },
-    slots: { inject: () => {} },
+    slots: { inject: () => () => {}, register: () => () => {} },
     effect(installer) { return installer() },
   }
 }
@@ -82,10 +89,10 @@ async function renderSettingsCard(snapshot, options = {}) {
   return { ...loaded, node }
 }
 
-test('client artifact registers the expected module and only requires React', async () => {
+test('client artifact registers the expected module and TSX runtime dependencies', async () => {
   const { handoff, plugin, requested } = await loadClient()
   assert.equal(handoff.id, 'dsh-auto-review')
-  assert.deepEqual(requested, ['react'])
+  assert.deepEqual(requested, ['react', 'react/jsx-runtime', '@deepseek-ai/dsh-client-ui-primitives'])
   assert.deepEqual(plugin.inject, ['slots', 'conversationEvents'])
 })
 
@@ -132,8 +139,8 @@ test('client save writes only changed fields and keeps the route atomic', async 
   plugin.apply(clientContext((_deps, callback) => { optionalCallback = callback }))
   const snapshot = {
     status: 'ready',
-    value: { timeoutMs: 30000, maxOutputTokens: 600, maxEvidenceBytes: 131072, maxActionBytes: 32768, maxTranscriptEntries: 80, maxEntryBytes: 8192, reviewShell: true, reviewNetwork: true, reviewMcp: true, reviewGenericApproval: true, manualOverride: 'denied-and-unavailable', auditEnabled: true, auditDetail: 'summary', auditMaxBytes: 16777216, maxAuditRecordBytes: 262144 },
-    base: { timeoutMs: 30000, maxOutputTokens: 600, maxEvidenceBytes: 131072, maxActionBytes: 32768, maxTranscriptEntries: 80, maxEntryBytes: 8192, reviewShell: true, reviewNetwork: true, reviewMcp: true, reviewGenericApproval: true, manualOverride: 'denied-and-unavailable', auditEnabled: true, auditDetail: 'summary', auditMaxBytes: 16777216, maxAuditRecordBytes: 262144 },
+    value: { timeoutMs: 30000, maxOutputTokens: 600, maxEvidenceBytes: 131072, maxActionBytes: 32768, maxTranscriptEntries: 80, maxEntryBytes: 8192, reviewShell: true, reviewNetwork: true, reviewMcp: true, reviewGenericApproval: true, trajectoryEnabled: false, manualOverride: 'denied-and-unavailable', auditEnabled: true, auditDetail: 'summary', auditMaxBytes: 16777216, maxAuditRecordBytes: 262144 },
+    base: { timeoutMs: 30000, maxOutputTokens: 600, maxEvidenceBytes: 131072, maxActionBytes: 32768, maxTranscriptEntries: 80, maxEntryBytes: 8192, reviewShell: true, reviewNetwork: true, reviewMcp: true, reviewGenericApproval: true, trajectoryEnabled: false, manualOverride: 'denied-and-unavailable', auditEnabled: true, auditDetail: 'summary', auditMaxBytes: 16777216, maxAuditRecordBytes: 262144 },
     user: {}, revision: 1, writable: true, mode: 'host',
   }
   const writes = []
@@ -154,7 +161,7 @@ test('client save writes only changed fields and keeps the route atomic', async 
   const draft = {
     provider: 'review-provider', model: 'review-model', timeoutMs: '30000', maxOutputTokens: '600',
     maxEvidenceBytes: '131072', maxActionBytes: '32768', maxTranscriptEntries: '80', maxEntryBytes: '8192',
-    reviewShell: 'true', reviewNetwork: 'true', reviewMcp: 'true', reviewGenericApproval: 'true',
+    reviewShell: 'true', reviewNetwork: 'true', reviewMcp: 'true', reviewGenericApproval: 'true', trajectoryEnabled: 'false',
     manualOverride: 'denied-and-unavailable', auditEnabled: 'true', auditPath: '', auditDetail: 'summary',
     auditMaxBytes: '16777216', maxAuditRecordBytes: '262144',
   }
@@ -167,6 +174,11 @@ test('client save writes only changed fields and keeps the route atomic', async 
   await save(draft, [], ['auditDetail'])
   assert.deepEqual(writes, [['set', 'auditDetail', 'full']])
   assert.equal(snapshot.value.reviewShell, false)
+
+  writes.length = 0
+  draft.trajectoryEnabled = 'true'
+  await save(draft, [], ['trajectoryEnabled'])
+  assert.deepEqual(writes, [['set', 'trajectoryEnabled', true]])
 
   const normalSet = settings.set
   settings.set = async (field, value) => {
@@ -211,7 +223,7 @@ test('expanded settings use two-line heading, single-column groups, conditional 
   assert.deepEqual(headText.children.map(textOf), ['Auto Review', 'Guardian、人工单次审批和审计设置'])
 
   const groups = descendants(overridden.node).filter(node => node?.props?.className === 'auto-review-settings-group')
-  assert.deepEqual(groups.map(group => textOf(group.children[0].children[0])), ['审查模型', '审查范围', '证据预算', '人工审批', '审计'])
+  assert.deepEqual(groups.map(group => textOf(group.children[0].children[0])), ['审查模型', '审查范围', '证据预算', '人工审批', 'Trajectory', '审计'])
   assert.equal(groups.every(group => group.children[1].props.className === 'auto-review-settings-group-fields'), true)
   const modelLabels = descendants(groups[0]).filter(node => node?.props?.className === 'auto-review-settings-label').map(textOf)
   assert.deepEqual(modelLabels.slice(0, 2), ['Provider', 'Model'])
@@ -228,8 +240,95 @@ test('expanded settings use two-line heading, single-column groups, conditional 
 
   const scopeSwitches = descendants(groups[1]).filter(node => node?.props?.className === 'auto-review-settings-toggle')
   assert.equal(scopeSwitches.length, 4)
+  const trajectorySwitches = descendants(groups[4]).filter(node => node?.props?.className === 'auto-review-settings-toggle')
+  assert.equal(trajectorySwitches.length, 1)
+  const trajectoryInput = descendants(trajectorySwitches[0]).find(node => node?.type === 'input')
+  assert.equal(trajectoryInput.props.checked, false)
+  assert.match(textOf(groups[4]), /standalone tool/)
   assert.equal(scopeSwitches.every(node => descendants(node).some(child => child?.type === 'input' && child.props.type === 'checkbox')), true)
   assert.equal(scopeSwitches.every(node => descendants(node).some(child => child?.props?.className === 'auto-review-switch-track')), true)
+})
+
+test('native tool-view declaration activates native mode and leaves a dormant fallback', async () => {
+  const { plugin } = await loadClient()
+  const definitions = []
+  const registrations = []
+  let toolSetup
+  const conversationEvents = {
+    register(definition) {
+      definitions.push(definition)
+      return () => { const index = definitions.indexOf(definition); if (index >= 0) definitions.splice(index, 1) }
+    },
+  }
+  const slots = {
+    inject(name, callback) {
+      if (name === 'conversation.chat.node') return callback()
+      assert.equal(name, 'tool.call.toolview')
+      toolSetup = callback
+      return () => {}
+    },
+    register(options, component) {
+      const registration = { options, component }
+      registrations.push(registration)
+      return () => { const index = registrations.indexOf(registration); if (index >= 0) registrations.splice(index, 1) }
+    },
+  }
+  plugin.apply({
+    inject() {}, conversationEvents, slots,
+    effect(installer) { return installer() },
+  })
+  assert.equal(definitions.some(definition => definition.kind === 'auto-review-fallback-chat'), true)
+  assert.equal(registrations.some(registration => registration.options.key === 'auto-review'), true)
+
+  const disposeNative = toolSetup()
+  assert.equal(definitions.some(definition => definition.kind === 'auto-review-native-chat'), true)
+  assert.equal(definitions.some(definition => definition.kind === 'auto-review-fallback-chat'), true)
+  const toolRegistration = registrations.find(registration => registration.options.key === 'auto_review')
+  assert.ok(toolRegistration)
+  assert.equal(registrations.some(registration => registration.options.key === 'auto-review'), true)
+
+  const node = toolRegistration.component({
+    block: { callId: 'auto-review:r', name: 'auto_review', argsRaw: JSON.stringify({ summary: 'format workspace', toolName: 'bash', targetKind: 'shell-execution', phase: 'reviewing' }), turn: 1, step: 1, time: 1, callView: null, subCalls: [] },
+  })
+  assert.match(textOf(node), /Guardian Review/)
+  assert.match(textOf(node), /Reviewing · format workspace/)
+  assert.equal(descendants(node).some(child => child?.props?.className === 'auto-review-tool-body'), false)
+
+  disposeNative()
+  assert.equal(definitions.some(definition => definition.kind === 'auto-review-native-chat'), false)
+  assert.equal(definitions.some(definition => definition.kind === 'auto-review-fallback-chat'), true)
+  assert.equal(registrations.some(registration => registration.options.key === 'auto-review'), true)
+})
+
+test('native keyed registration failure rolls back without leaking or suppressing fallback', async () => {
+  const { plugin } = await loadClient()
+  const definitions = []
+  const registrations = []
+  let toolSetup
+  const conversationEvents = {
+    register(definition) {
+      definitions.push(definition)
+      return () => { const index = definitions.indexOf(definition); if (index >= 0) definitions.splice(index, 1) }
+    },
+  }
+  const slots = {
+    inject(name, callback) {
+      if (name === 'conversation.chat.node') return callback()
+      toolSetup = callback
+      return () => {}
+    },
+    register(options, component) {
+      if (options.key === 'auto_review') throw new Error('occupied tool view key')
+      const registration = { options, component }
+      registrations.push(registration)
+      return () => { const index = registrations.indexOf(registration); if (index >= 0) registrations.splice(index, 1) }
+    },
+  }
+  plugin.apply({ inject() {}, conversationEvents, slots, effect(installer) { return installer() } })
+  assert.throws(() => toolSetup(), /occupied tool view key/)
+  assert.equal(definitions.some(definition => definition.kind === 'auto-review-native-chat'), false)
+  assert.equal(definitions.some(definition => definition.kind === 'auto-review-fallback-chat'), true)
+  assert.equal(registrations.some(registration => registration.options.key === 'auto-review'), true)
 })
 
 test('settings and Guardian cards are collapsed by default', async () => {

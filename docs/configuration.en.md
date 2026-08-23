@@ -6,7 +6,7 @@
 
 Host configuration combines Bundle defaults, environment variables, and the `auto-review` Settings namespace. Web changes affect later Reviews only; an in-flight Review keeps the immutable snapshot captured at start.
 
-The card appears under **Settings → Plugins → Auto Review** and is collapsed by default. Its body groups review model settings, review scope, evidence budgets, manual approval, and audit fields. Save sends changed fields only, updates `provider/model` as one atomic `route`, orders related limits safely, verifies the resulting snapshot, and rolls back failures.
+The card appears under **Settings → Plugins → Auto Review** and is collapsed by default. Its body groups review model settings, review scope, evidence budgets, manual approval, Trajectory, and audit fields. Save sends changed fields only, updates `provider/model` as one atomic `route`, orders related limits safely, verifies the resulting snapshot, and rolls back failures.
 
 ## Fields
 
@@ -23,6 +23,7 @@ The card appears under **Settings → Plugins → Auto Review** and is collapsed
 | `reviewNetwork` | `true` | Review known Web/network tools |
 | `reviewMcp` | `true` | Review `mcp__*` |
 | `reviewGenericApproval` | `true` | Review approval requests from extensions |
+| `trajectoryEnabled` | `false` | Show Guardian Review in Trajectory as a standalone/orphan tool |
 | `manualOverride` | `denied-and-unavailable` | See below |
 | `auditEnabled` | `true` | Enable final JSONL audit |
 | `auditPath` | `${DSH_HOME}/audit/auto-review.jsonl` | Private non-empty path |

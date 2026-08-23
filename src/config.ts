@@ -19,6 +19,7 @@ export interface ConfigInput {
   reviewNetwork?: unknown
   reviewMcp?: unknown
   reviewGenericApproval?: unknown
+  trajectoryEnabled?: unknown
   manualOverride?: unknown
   auditEnabled?: unknown
   auditPath?: unknown
@@ -40,6 +41,7 @@ export interface ResolvedConfig {
   readonly reviewNetwork: boolean
   readonly reviewMcp: boolean
   readonly reviewGenericApproval: boolean
+  readonly trajectoryEnabled: boolean
   readonly manualOverride: ManualOverridePolicy
   readonly auditEnabled: boolean
   readonly auditPath?: string
@@ -76,6 +78,7 @@ export const DEFAULT_CONFIG = Object.freeze({
   reviewNetwork: true,
   reviewMcp: true,
   reviewGenericApproval: true,
+  trajectoryEnabled: false,
   manualOverride: 'denied-and-unavailable',
   auditEnabled: true,
   auditDetail: 'summary',
@@ -99,6 +102,7 @@ const policyConfigSchema = {
   reviewNetwork: z.boolean().default(DEFAULT_CONFIG.reviewNetwork),
   reviewMcp: z.boolean().default(DEFAULT_CONFIG.reviewMcp),
   reviewGenericApproval: z.boolean().default(DEFAULT_CONFIG.reviewGenericApproval),
+  trajectoryEnabled: z.boolean().default(DEFAULT_CONFIG.trajectoryEnabled),
   manualOverride: z.union(['denied-and-unavailable', 'denied-only', 'never']).default(DEFAULT_CONFIG.manualOverride),
   auditEnabled: z.boolean().default(DEFAULT_CONFIG.auditEnabled),
   auditPath: z.string(),
@@ -169,6 +173,7 @@ export function resolveConfig(input: ConfigInput = {}): ResolvedConfig {
     reviewNetwork: booleanValue(input.reviewNetwork, 'reviewNetwork', DEFAULT_CONFIG.reviewNetwork),
     reviewMcp: booleanValue(input.reviewMcp, 'reviewMcp', DEFAULT_CONFIG.reviewMcp),
     reviewGenericApproval: booleanValue(input.reviewGenericApproval, 'reviewGenericApproval', DEFAULT_CONFIG.reviewGenericApproval),
+    trajectoryEnabled: booleanValue(input.trajectoryEnabled, 'trajectoryEnabled', DEFAULT_CONFIG.trajectoryEnabled),
     manualOverride: enumValue(input.manualOverride, 'manualOverride', ['denied-and-unavailable', 'denied-only', 'never'], DEFAULT_CONFIG.manualOverride),
     auditEnabled: booleanValue(input.auditEnabled, 'auditEnabled', DEFAULT_CONFIG.auditEnabled),
     auditDetail: enumValue(input.auditDetail, 'auditDetail', ['summary', 'full'], DEFAULT_CONFIG.auditDetail),
@@ -192,6 +197,7 @@ export function configToSettings(config: ResolvedConfig): SettingsValue {
     reviewNetwork: config.reviewNetwork,
     reviewMcp: config.reviewMcp,
     reviewGenericApproval: config.reviewGenericApproval,
+    trajectoryEnabled: config.trajectoryEnabled,
     manualOverride: config.manualOverride,
     auditEnabled: config.auditEnabled,
     auditDetail: config.auditDetail,
@@ -214,6 +220,7 @@ export function settingsToConfig(settings: SettingsValue): ResolvedConfig {
     reviewNetwork: settings.reviewNetwork,
     reviewMcp: settings.reviewMcp,
     reviewGenericApproval: settings.reviewGenericApproval,
+    trajectoryEnabled: settings.trajectoryEnabled,
     manualOverride: settings.manualOverride,
     auditEnabled: settings.auditEnabled,
     auditDetail: settings.auditDetail,

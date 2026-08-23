@@ -19,6 +19,8 @@ See [Security and audit](docs/security-and-audit.en.md) for details.
 
 ## Install
 
+The npm package is `dsh-auto-review-plugin`; its runtime plugin identity remains `dsh-auto-review`.
+
 ```bash
 cd dsh-auto-review
 pnpm install
@@ -37,7 +39,7 @@ The Bundle preserves DSH's `read-only`, `workspace-write`, and `danger-full-acce
 
 ## Quick configuration
 
-Open **Settings → Plugins → Auto Review**. The card is collapsed by default; its expanded body groups review model settings, review scope, evidence budgets, manual approval, and audit settings. Save writes changed fields only, updates the reviewer route atomically, and rolls back failed transactions.
+Open **Settings → Plugins → Auto Review**. The card is collapsed by default; its expanded body groups review model settings, review scope, evidence budgets, manual approval, Trajectory, and audit settings. Save writes changed fields only, updates the reviewer route atomically, and rolls back failed transactions.
 
 Environment variables are also supported:
 
@@ -53,7 +55,7 @@ Provider and model must be set together or both omitted. See [Configuration](doc
 ## Review experience
 
 1. Clearly safe workspace-local reads may execute directly.
-2. Other targets enter a Guardian Review stage visible in Trajectory.
+2. Other targets enter Guardian Review. It appears in Chat by default; `trajectoryEnabled` can also add it to Trajectory as a standalone/orphan tool.
 3. If Guardian denies or is unavailable and policy permits, DSH opens its native one-time approval panel.
 4. Chat retains one default-collapsed **Guardian Review** card with risk, authorization, manual approval, audit, and duration summaries.
 5. JSONL still receives exactly one final line per review.

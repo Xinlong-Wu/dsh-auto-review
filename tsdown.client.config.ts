@@ -1,7 +1,7 @@
 import { defineConfig } from 'tsdown'
 
 const id = 'dsh-auto-review'
-const externals = ['react']
+const externals = ['react', 'react/jsx-runtime', '@deepseek-ai/dsh-client-ui-primitives']
 
 export default defineConfig({
   name: `${id}/client`,

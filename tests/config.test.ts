@@ -5,6 +5,7 @@ import { DEFAULT_CONFIG, createConfigController, resolveConfig, resolveReviewRou
 test('resolveConfig applies defaults and freezes the result', () => {
   const config = resolveConfig({})
   assert.deepEqual(config, DEFAULT_CONFIG)
+  assert.equal(config.trajectoryEnabled, false)
   assert.equal(Object.isFrozen(config), true)
 })
 
@@ -21,6 +22,8 @@ test('numeric constraints and related budgets fail loud', () => {
   assert.throws(() => resolveConfig({ manualOverride: 'always' }), /manualOverride/)
   assert.throws(() => resolveConfig({ auditDetail: 'raw' }), /auditDetail/)
   assert.throws(() => resolveConfig({ auditPath: '   ' }), /auditPath/)
+  assert.throws(() => resolveConfig({ trajectoryEnabled: 'yes' }), /trajectoryEnabled/)
+  assert.equal(resolveConfig({ trajectoryEnabled: true }).trajectoryEnabled, true)
 })
 
 test('config controller restores base and ignores stale owners', () => {

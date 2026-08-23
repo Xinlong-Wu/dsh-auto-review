@@ -20,13 +20,13 @@
 - `auto-review/status`，当前用于 `awaiting-manual-approval`
 - `auto-review/end`
 
-它们仅包含 review/call 身份、工具名、target kind、受限 summary、时间、枚举状态、耗时和审计状态。它们不包含 raw arguments、证据、凭据、查询值或 Guardian rationale。
+它们仅包含 review/call 身份、工具名、target kind、受限 summary、本轮 Trajectory 展示布尔值、时间、枚举状态、耗时和审计状态。它们不包含 raw arguments、证据、凭据、查询值或 Guardian rationale。
 
 这组 Session 事件用于 Web 回放，不改变 JSONL 规则：JSONL 仍然每次 Review 只有一条 `auto-review/final`。
 
 ## Chat 卡片
 
-Conversation registry 将同一个 `reviewId` 的 lifecycle 合并为一个 `auto-review` Chat node。卡片默认折叠，header 显示：
+正常 DSH Web 中，Conversation registry 将同一个 `reviewId` 的 lifecycle 投影为标准 `tool-call` Chat node，并通过 `tool.call.toolview / auto_review` 注册 Guardian 专用视图；Tool View declaration 不可用时自动回退到插件的 `auto-review` 专用卡。两种卡片都默认折叠，header 显示：
 
 - `Guardian Review`
 - 受限 target summary
@@ -36,14 +36,14 @@ Conversation registry 将同一个 `reviewId` 的 lifecycle 合并为一个 `aut
 
 ## Trajectory 阶段
 
-相同 lifecycle 同时投影到 `trajectory` target：
+默认不向 `trajectory` target 投影。只有本轮启动时捕获的 `trajectoryEnabled` 为 `true`，相同 lifecycle 才投影到 Trajectory：
 
-- 完成前是名为 `Guardian Review` 的合成 `RunningToolCall`；
+- 完成前是 wire name 为 `auto_review`、显示名为 `Guardian Review` 的合成 `RunningToolCall`；
 - 完成后更新为合成 `ToolResultNode`；
 - `callTime` 与完成时间来自 Host 事件，因此官方 Trajectory 可显示真实耗时；
 - args/result 只携带 summary 和 target kind。
 
-这让审查成为独立阶段，而不伪造主 Agent 的真实工具历史。
+它不会伪造主 Agent 的真实工具历史。由于当前 DSH 不为第三方 standalone settled Tool 保留 Step location，开启后该节点会按 orphan tool 布局，可能游离在原始时间线之外。设置变化只影响之后启动的 Review。
 
 ## 取消和故障
 

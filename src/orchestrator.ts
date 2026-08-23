@@ -104,6 +104,7 @@ export async function orchestrateReview(input: {
     toolName: request.toolName,
     targetKind: target.kind,
     targetSummary: target.summary.replace(/\s+/gu, ' ').trim().slice(0, 180),
+    trajectoryEnabled: config.trajectoryEnabled,
     startedAt,
   })
   request.agent.session.append(AUTO_REVIEW_START_EVENT, startData)

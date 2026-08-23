@@ -1,6 +1,5 @@
 import type { ClientContext } from '@deepseek-ai/dsh-client-runtime/client'
-import { AutoReviewFallbackCard } from './AutoReviewFallbackCard.js'
-import { AutoReviewToolView } from './AutoReviewToolView.js'
+import { AutoReviewCard } from './AutoReviewCard.js'
 import {
   autoReviewFallbackChatDefinition,
   autoReviewNativeChatDefinition,
@@ -14,13 +13,13 @@ export function installAutoReviewPresentation(ctx: ClientContext): void {
     ctx.conversationEvents.register(autoReviewTrajectoryDefinition),
     ctx.conversationEvents.register(autoReviewFallbackChatDefinition),
     ctx.slots.inject('conversation.chat.node', () =>
-      ctx.slots.register({ name: 'conversation.chat.node', key: 'auto-review' }, AutoReviewFallbackCard)),
+      ctx.slots.register({ name: 'conversation.chat.node', key: 'auto-review' }, AutoReviewCard)),
     ctx.slots.inject('tool.call.toolview', () => {
       const nativeDisposers: Array<() => void> = []
       setNativeAutoReviewChatEnabled(true)
       try {
         nativeDisposers.push(ctx.conversationEvents.register(autoReviewNativeChatDefinition))
-        nativeDisposers.push(ctx.slots.register({ name: 'tool.call.toolview', key: 'auto_review' }, AutoReviewToolView))
+        nativeDisposers.push(ctx.slots.register({ name: 'tool.call.toolview', key: 'auto_review' }, AutoReviewCard))
       } catch (error) {
         setNativeAutoReviewChatEnabled(false)
         while (nativeDisposers.length > 0) nativeDisposers.pop()?.()

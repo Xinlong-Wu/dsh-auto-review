@@ -5,7 +5,7 @@
 ## 架构
 
 - Host：`src/index.ts` 连接 `tools/pre-execute` 和 `approval/request`；`orchestrator.ts` 管理 Guardian、原生人工审批、审计和生命周期；`targets.ts`/`evidence.ts` 构造有界证据；`audit.ts` 写最终 JSONL。
-- Client：设置卡注册到 `settings.plugin.item`；`src/client/review.ts` 注册 Chat 与 Trajectory Conversation definitions；正常使用标准 `tool-call` 与 `tool.call.toolview / auto_review`，并保留默认折叠的专用 fallback 卡。
+- Client：设置卡注册到 `settings.plugin.item`；`src/client/review.ts` 注册 Chat 与 Trajectory Conversation definitions；同一个 `AutoReviewCard` 在正常模式注册为 `tool.call.toolview / auto_review`，Tool View declaration 不可用时注册到 `conversation.chat.node / auto-review`。
 - Host/Client 通过 durable Session events 共享最小 JSON 数据，不跨边界传递 live object。
 
 ## TypeScript-only 工作流
@@ -25,7 +25,29 @@ npm pack --dry-run
 
 `pnpm verify` 执行发布门禁。Git 不跟踪 `.js/.mjs/.cjs`；运行时产物仅生成到被忽略但会发布的 `lib/`。
 
-Client bundle 使用 DSH ModuleLoader，React 和 UI primitives 为 external；官方 rc.7 类型来自 runtime、settings、slots、conversation、tool 和 trajectory peer dependencies。
+Client bundle 使用 DSH ModuleLoader，React 为 external；官方 rc.7 类型来自 runtime、settings、slots、conversation、tool 和 trajectory peer dependencies。
+
+## pnpm 依赖构建脚本审批
+
+pnpm 11 会阻止尚未明确批准的依赖在安装阶段运行 `preinstall`、`install`、`postinstall` 等生命周期脚本。看到以下输出不表示 lockfile 或包内容损坏：
+
+```text
+[ERR_PNPM_IGNORED_BUILDS] Ignored build scripts:
+@deepseek-ai/dsh-subprocess-local, koffi
+```
+
+`koffi` 是原生 FFI 依赖，通常需要选择或构建当前平台的二进制文件；DSH 的本地 subprocess 路径会间接引入它。脚本被忽略后，普通 TypeScript 构建可能仍能通过，但依赖本地 subprocess、终端或 native FFI 的运行时路径可能失败。
+
+审核包名、版本和来源后，只批准明确需要的依赖：
+
+```bash
+pnpm approve-builds @deepseek-ai/dsh-subprocess-local koffi
+pnpm rebuild @deepseek-ai/dsh-subprocess-local koffi
+```
+
+也可以运行交互式 `pnpm approve-builds` 逐项选择。不要在未审核全部候选依赖时使用 `pnpm approve-builds --all`。
+
+安装日志中的 `Packages: +N -M` 只是 pnpm 按当前 `package.json` 与 lockfile 重新协调 `node_modules`：增加当前依赖图需要的包，并删除不再需要的包；它与构建脚本审批是两件独立的事。
 
 ## CI 与 npm 发布
 

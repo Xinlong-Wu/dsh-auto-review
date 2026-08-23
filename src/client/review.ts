@@ -139,12 +139,13 @@ function toolPosition(context: ConversationNodeContext<AutoReviewViewState>): { 
   return { turn: 0, step: 0 }
 }
 
-function toolArguments(state: AutoReviewViewState): Record<string, string> {
+function toolArguments(state: AutoReviewViewState): Record<string, string | boolean> {
   return {
     summary: state.start.targetSummary,
     toolName: state.start.toolName,
     targetKind: state.start.targetKind,
     phase: state.phase,
+    trajectoryEnabled: state.start.trajectoryEnabled === true,
   }
 }
 

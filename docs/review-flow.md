@@ -26,13 +26,13 @@
 
 ## Chat 卡片
 
-正常 DSH Web 中，Conversation registry 将同一个 `reviewId` 的 lifecycle 投影为标准 `tool-call` Chat node，并通过 `tool.call.toolview / auto_review` 注册 Guardian 专用视图；Tool View declaration 不可用时自动回退到插件的 `auto-review` 专用卡。两种卡片都默认折叠，header 显示：
+正常 DSH Web 中，Conversation registry 将同一个 `reviewId` 的 lifecycle 投影为标准 `tool-call` Chat node，并把统一的 `AutoReviewCard` 注册到 `tool.call.toolview / auto_review`；Tool View declaration 不可用时，同一个组件改为注册到 `conversation.chat.node / auto-review`。卡片默认折叠，header 显示：
 
 - `Guardian Review`
 - 受限 target summary
 - Reviewing / Awaiting approval / Approved / Allowed once / Denied / Cancelled / Unavailable
 
-展开后显示工具、target kind、Guardian status、risk、authorization、manual approval、audit 和 duration。不会显示完整命令、URL 参数、证据或自由文本理由。
+展开后显示工具、target kind、Guardian status、risk、authorization、manual approval、audit 和 duration。只有本轮 `trajectoryEnabled` 为 `true` 且 DSH 提供 inspect callback 时才显示 Inspect 按钮；Trajectory 关闭时不会显示。不会显示完整命令、URL 参数、证据或自由文本理由。
 
 ## Trajectory 阶段
 

@@ -29,6 +29,15 @@ dsh plugin --profile web add "$PWD"
 dsh --profile web --dump-config
 ```
 
+使用 pnpm 11 时，如果安装报告 `ERR_PNPM_IGNORED_BUILDS` 并列出 `@deepseek-ai/dsh-subprocess-local`、`koffi`，这是依赖构建脚本审批机制，不是 lockfile 损坏。审核依赖来源后运行：
+
+```bash
+pnpm approve-builds @deepseek-ai/dsh-subprocess-local koffi
+pnpm rebuild @deepseek-ai/dsh-subprocess-local koffi
+```
+
+不要在未审核所有候选依赖时使用 `pnpm approve-builds --all`。详细说明见[开发文档](docs/development.md#pnpm-依赖构建脚本审批)。
+
 卸载：
 
 ```bash

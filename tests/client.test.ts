@@ -32,12 +32,10 @@ async function loadClient(options = {}) {
     const { children, ...rest } = props
     return { type, props: { ...rest, ...(key === undefined ? {} : { key }) }, children: children === undefined ? [] : Array.isArray(children) ? children : [children] }
   }
-  const primitives = new Proxy({}, { get: (_target, key) => function Primitive(props) { return jsx(String(key), props) } })
   const plugin = handoff.factory(name => {
     requested.push(name)
     if (name === 'react') return React
     if (name === 'react/jsx-runtime') return { jsx, jsxs: jsx, Fragment: 'Fragment' }
-    if (name === '@deepseek-ai/dsh-client-ui-primitives') return primitives
     throw new Error(`unexpected client require: ${name}`)
   })
   return { handoff, plugin, requested, states }
@@ -92,7 +90,7 @@ async function renderSettingsCard(snapshot, options = {}) {
 test('client artifact registers the expected module and TSX runtime dependencies', async () => {
   const { handoff, plugin, requested } = await loadClient()
   assert.equal(handoff.id, 'dsh-auto-review')
-  assert.deepEqual(requested, ['react', 'react/jsx-runtime', '@deepseek-ai/dsh-client-ui-primitives'])
+  assert.deepEqual(requested, ['react', 'react/jsx-runtime'])
   assert.deepEqual(plugin.inject, ['slots', 'conversationEvents'])
 })
 
@@ -249,8 +247,8 @@ test('expanded settings use two-line heading, single-column groups, conditional 
   assert.equal(scopeSwitches.every(node => descendants(node).some(child => child?.props?.className === 'auto-review-switch-track')), true)
 })
 
-test('native tool-view declaration activates native mode and leaves a dormant fallback', async () => {
-  const { plugin } = await loadClient()
+test('native tool-view declaration reuses the shared card and gates Inspect by Trajectory', async () => {
+  const { plugin } = await loadClient({ stateOverrides: { 0: true, 1: true } })
   const definitions = []
   const registrations = []
   let toolSetup
@@ -284,15 +282,32 @@ test('native tool-view declaration activates native mode and leaves a dormant fa
   assert.equal(definitions.some(definition => definition.kind === 'auto-review-native-chat'), true)
   assert.equal(definitions.some(definition => definition.kind === 'auto-review-fallback-chat'), true)
   const toolRegistration = registrations.find(registration => registration.options.key === 'auto_review')
+  const chatRegistration = registrations.find(registration => registration.options.key === 'auto-review')
   assert.ok(toolRegistration)
-  assert.equal(registrations.some(registration => registration.options.key === 'auto-review'), true)
+  assert.ok(chatRegistration)
+  assert.equal(toolRegistration.component, chatRegistration.component)
 
+  const inspect = () => {}
   const node = toolRegistration.component({
-    block: { callId: 'auto-review:r', name: 'auto_review', argsRaw: JSON.stringify({ summary: 'format workspace', toolName: 'bash', targetKind: 'shell-execution', phase: 'reviewing' }), turn: 1, step: 1, time: 1, callView: null, subCalls: [] },
+    block: { callId: 'auto-review:r', name: 'auto_review', argsRaw: JSON.stringify({ summary: 'format workspace', toolName: 'bash', targetKind: 'shell-execution', phase: 'reviewing', trajectoryEnabled: false }), turn: 1, step: 1, time: 1, callView: null, subCalls: [] },
+    inspect,
   })
   assert.match(textOf(node), /Guardian Review/)
   assert.match(textOf(node), /Reviewing · format workspace/)
-  assert.equal(descendants(node).some(child => child?.props?.className === 'auto-review-tool-body'), false)
+  const bodyElement = descendants(node).find(child => child?.type?.name === 'AutoReviewBody')
+  assert.ok(bodyElement)
+  const body = bodyElement.type(bodyElement.props)
+  assert.equal(body.props.className, 'auto-review-body')
+  assert.equal(descendants(body).some(child => child?.props?.className === 'auto-review-inspect'), false)
+
+  const inspectableNode = toolRegistration.component({
+    block: { callId: 'auto-review:r2', name: 'auto_review', argsRaw: JSON.stringify({ summary: 'publish package', toolName: 'bash', targetKind: 'shell-execution', phase: 'reviewing', trajectoryEnabled: true }), turn: 1, step: 1, time: 1, callView: null, subCalls: [] },
+    inspect,
+  })
+  const inspectableBodyElement = descendants(inspectableNode).find(child => child?.type?.name === 'AutoReviewBody')
+  assert.ok(inspectableBodyElement)
+  const inspectableBody = inspectableBodyElement.type(inspectableBodyElement.props)
+  assert.equal(descendants(inspectableBody).some(child => child?.props?.className === 'auto-review-inspect'), true)
 
   disposeNative()
   assert.equal(definitions.some(definition => definition.kind === 'auto-review-native-chat'), false)

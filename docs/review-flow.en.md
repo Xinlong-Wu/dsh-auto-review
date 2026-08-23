@@ -26,9 +26,9 @@ These events power Web replay but do not change JSONL rules: JSONL still receive
 
 ## Chat card
 
-In a normal DSH Web composition, Conversation definitions project one lifecycle as a standard `tool-call` Chat node and register a Guardian-specific view at `tool.call.toolview / auto_review`. If that Tool View declaration is unavailable, the plugin restores its dedicated `auto-review` fallback card. Both are collapsed by default and show `Guardian Review`, bounded target summary, and Reviewing / Awaiting approval / Approved / Allowed once / Denied / Cancelled / Unavailable.
+In a normal DSH Web composition, Conversation definitions project one lifecycle as a standard `tool-call` Chat node and register the shared `AutoReviewCard` at `tool.call.toolview / auto_review`. If that Tool View declaration is unavailable, the same component registers at `conversation.chat.node / auto-review`. The card is collapsed by default and shows `Guardian Review`, bounded target summary, and Reviewing / Awaiting approval / Approved / Allowed once / Denied / Cancelled / Unavailable.
 
-Expanding shows tool, target kind, Guardian status, risk, authorization, manual approval, audit, and duration. Full commands, URL arguments, evidence, and free-form rationale are deliberately absent.
+Expanding shows tool, target kind, Guardian status, risk, authorization, manual approval, audit, and duration. Inspect appears only when that Review captured `trajectoryEnabled: true` and DSH supplies an inspect callback; it remains hidden while Trajectory is disabled. Full commands, URL arguments, evidence, and free-form rationale are deliberately absent.
 
 ## Trajectory stage
 

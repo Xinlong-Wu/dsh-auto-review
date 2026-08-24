@@ -130,7 +130,7 @@ test('production Client installs styles without enabling legacy presentation', a
   assert.match(appended.textContent, /\.auto-review-card\{[^}]*background:var\(--dsw-specific-tip\)/)
 })
 
-test('production Client registers only the transient live dock, not legacy projections', async () => {
+test('production Client registers only the latest-review dock, not legacy projections', async () => {
   const { plugin } = await loadClient()
   const slotNames = []
   const registrations = []

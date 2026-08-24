@@ -1,6 +1,6 @@
 import { test } from 'vitest'
 import assert from 'node:assert/strict'
-import { applyLiveUpdate } from '../src/client/LiveAutoReviewCard.js'
+import { applyLiveUpdate, isAutoReviewMode } from '../src/client/LiveAutoReviewCard.js'
 
 const start = (reviewId, startedAt = 1) => ({
   kind: 'start', sessionId: 's', data: {
@@ -18,6 +18,12 @@ const end = reviewId => ({
     guardianReason: 'Explicit authorization is missing.', riskLevel: 'high', userAuthorization: 'unknown',
     failure: null, manualOverrideStatus: 'approved', auditPersisted: true, auditDisabled: false, auditFailure: null,
   },
+})
+
+test('live card is visible only for the current Auto Review permission preset', () => {
+  assert.equal(isAutoReviewMode(undefined), false)
+  assert.equal(isAutoReviewMode({ currentValue: 'workspace-write', options: [] }), false)
+  assert.equal(isAutoReviewMode({ currentValue: 'auto-review', options: [] }), true)
 })
 
 test('live Client state follows the complete lifecycle', () => {

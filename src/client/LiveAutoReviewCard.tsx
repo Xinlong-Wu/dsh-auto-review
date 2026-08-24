@@ -3,6 +3,7 @@ import type { ClientContext } from '@deepseek-ai/dsh-client-runtime/client'
 import type { PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
 import type {} from '@deepseek-ai/cordis-plugin-timer'
 import type {} from '@deepseek-ai/dsh-api-remotes/client'
+import type { PermissionSelect } from '@deepseek-ai/dsh-permission-presets/client'
 import type { LiveReviewUpdate } from '../live-contract.js'
 import type { AutoReviewViewState } from './review.js'
 import { AutoReviewStateCard } from './AutoReviewCard.js'
@@ -13,6 +14,10 @@ let watcherSequence = 0
 function nextWatcherId(sessionId: string): string {
   watcherSequence += 1
   return `auto-review-live:${watcherInstance}:${String(watcherSequence)}:${sessionId}`.slice(0, 256)
+}
+
+export function isAutoReviewMode(value: PermissionSelect | undefined): boolean {
+  return value?.currentValue === 'auto-review'
 }
 
 export function applyLiveUpdate(state: AutoReviewViewState | null, update: LiveReviewUpdate): AutoReviewViewState | null {
@@ -35,14 +40,18 @@ export interface LiveAutoReviewCardProps extends PropsRuntime<'conversation.inpu
 
 export function LiveAutoReviewCard({
   sessionId,
+  useProjection,
   openLiveReview,
   pollLiveReview,
   closeLiveReview,
   scheduleInterval,
 }: LiveAutoReviewCardProps): ReactElement | null {
   const [state, setState] = useState<AutoReviewViewState | null>(null)
+  const enabled = isAutoReviewMode(useProjection('permissions'))
 
   useEffect(() => {
+    setState(null)
+    if (!enabled) return
     const watcherId = nextWatcherId(sessionId)
     let disposed = false
     let polling = false
@@ -72,7 +81,6 @@ export function LiveAutoReviewCard({
       }
     }
 
-    setState(null)
     void open().catch(() => {})
     const disposeInterval = scheduleInterval(() => { void poll() }, 250)
     return () => {
@@ -80,7 +88,7 @@ export function LiveAutoReviewCard({
       disposeInterval()
       void closeLiveReview(watcherId).catch(() => {})
     }
-  }, [closeLiveReview, openLiveReview, pollLiveReview, scheduleInterval, sessionId])
+  }, [closeLiveReview, enabled, openLiveReview, pollLiveReview, scheduleInterval, sessionId])
 
-  return state === null ? null : <AutoReviewStateCard key={state.start.reviewId} state={state} />
+  return !enabled || state === null ? null : <AutoReviewStateCard key={state.start.reviewId} state={state} />
 }

@@ -59,7 +59,8 @@ export function AutoReviewCard(props: AutoReviewCardProps): ReactElement {
           onClick={() => { setOpen(value => !value) }}
         >
           <span className="auto-review-disclosure-title">Guardian Review</span>
-          <span className="auto-review-disclosure-summary">{statusLabel(state)} · {state.start.targetSummary}</span>
+          <span className="auto-review-disclosure-summary">{state.start.targetSummary}</span>
+          <span className="auto-review-badge">{statusLabel(state)}</span>
           <span className="auto-review-chevron" data-open={open} aria-hidden="true">⌄</span>
         </button>
         {open ? <AutoReviewBody rows={detailRows(state)} /> : null}
@@ -90,7 +91,8 @@ export function AutoReviewCard(props: AutoReviewCardProps): ReactElement {
         onClick={() => { setOpen(value => !value) }}
       >
         <span className="auto-review-disclosure-title">Guardian Review</span>
-        <span className="auto-review-disclosure-summary">{status} · {args.summary}</span>
+        <span className="auto-review-disclosure-summary">{args.summary}</span>
+        <span className="auto-review-badge">{status}</span>
         <span className="auto-review-chevron" data-open={open} aria-hidden="true">⌄</span>
       </button>
       {open ? <AutoReviewBody rows={rows} inspect={inspect} /> : null}

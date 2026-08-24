@@ -293,7 +293,10 @@ test('native tool-view declaration reuses the shared card and gates Inspect by T
     inspect,
   })
   assert.match(textOf(node), /Guardian Review/)
-  assert.match(textOf(node), /Reviewing · format workspace/)
+  assert.match(textOf(node), /format workspace/)
+  const statusBadge = descendants(node).find(child => child?.props?.className === 'auto-review-badge')
+  assert.ok(statusBadge)
+  assert.equal(textOf(statusBadge), 'Reviewing')
   const bodyElement = descendants(node).find(child => child?.type?.name === 'AutoReviewBody')
   assert.ok(bodyElement)
   const body = bodyElement.type(bodyElement.props)
@@ -392,5 +395,8 @@ test('settings and Guardian cards are collapsed by default', async () => {
     end: { finalOutcome: 'allowed-once', decisionSource: 'automated', guardianStatus: 'approved', riskLevel: 'low', userAuthorization: 'explicit', manualOverrideStatus: 'not-needed', auditPersisted: true, auditDisabled: false, durationMs: 12 },
   } } })
   assert.equal(guardianNode.children[0].props['aria-expanded'], false)
+  const guardianBadge = descendants(guardianNode).find(child => child?.props?.className === 'auto-review-badge')
+  assert.ok(guardianBadge)
+  assert.equal(textOf(guardianBadge), 'Approved')
   assert.equal(guardianNode.children[1], null)
 })

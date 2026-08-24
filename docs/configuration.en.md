@@ -8,6 +8,8 @@ Host configuration combines Bundle defaults, environment variables, and the `aut
 
 The card appears under **Settings → Plugins → Auto Review** and is collapsed by default. Its body groups review model settings, review scope, evidence budgets, manual approval, Trajectory, and audit fields. Save sends changed fields only, updates `provider/model` as one atomic `route`, orders related limits safely, verifies the resulting snapshot, and rolls back failures.
 
+After upgrading to a version with new Settings fields, an older Host snapshot may temporarily omit them. The Client now applies current defaults to missing fields (`false` for `trajectoryEnabled`) instead of reporting an empty string as invalid. Restart the DSH Host after plugin upgrades so the Host Settings schema matches the latest Client; if saving reports a Host rejection or connection change, restart before retrying.
+
 ## Fields
 
 | Field | Default | Range or meaning |

@@ -8,6 +8,8 @@ Auto Review 的 Host 配置由 Bundle 默认值、环境变量和 `auto-review` 
 
 Web 卡位于 **设置 → 插件 → Auto Review**，默认折叠。展开后按以下分组显示字段：审查模型、审查范围、证据预算、人工审批、Trajectory、审计。保存只提交已修改字段；`provider/model` 作为一个 `route` 原子更新；相关数值上限按可验证的安全顺序写入，失败时回滚。
 
+升级到新增 Settings 字段的版本时，旧 Host snapshot 可能暂时缺少该字段。Client 会为缺失字段使用当前默认值（例如 `trajectoryEnabled` 使用 `false`），避免把空字符串报告为“值无效”。插件升级后仍应重启 DSH Host，使 Host Settings schema 与最新 Client 一致；如果保存时提示 Host 拒绝或连接变化，请先重启再重试。
+
 ## 字段
 
 | 字段 | 默认值 | 范围或含义 |

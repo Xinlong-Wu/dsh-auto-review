@@ -68,6 +68,28 @@ export const FIELD_GROUPS = [
   { id: 'audit', label: '审计', fields: ['auditEnabled', 'auditPath', 'auditDetail', 'auditMaxBytes', 'maxAuditRecordBytes'], storage: ['auditEnabled', 'auditPath', 'auditDetail', 'auditMaxBytes', 'maxAuditRecordBytes'] },
 ] satisfies readonly FieldGroup[]
 
+const DEFAULT_DRAFT_VALUES: Readonly<Draft> = Object.freeze({
+  provider: '',
+  model: '',
+  timeoutMs: '30000',
+  maxOutputTokens: '600',
+  maxEvidenceBytes: '131072',
+  maxActionBytes: '32768',
+  maxTranscriptEntries: '80',
+  maxEntryBytes: '8192',
+  reviewShell: 'true',
+  reviewNetwork: 'true',
+  reviewMcp: 'true',
+  reviewGenericApproval: 'true',
+  trajectoryEnabled: 'false',
+  manualOverride: 'denied-and-unavailable',
+  auditEnabled: 'true',
+  auditPath: '',
+  auditDetail: 'summary',
+  auditMaxBytes: '16777216',
+  maxAuditRecordBytes: '262144',
+})
+
 export function narrowSnapshot(snapshot: SettingsScopeSnapshot<SettingsValue>): SettingsSnapshot {
   return {
     ...snapshot,
@@ -82,7 +104,7 @@ export function valuesToDraft(value: SettingsValue | undefined): Draft {
     const current = field.key === 'provider' || field.key === 'model'
       ? value?.route?.[field.key]
       : value?.[field.key]
-    draft[field.key] = current === undefined ? '' : String(current)
+    draft[field.key] = current === undefined ? DEFAULT_DRAFT_VALUES[field.key] : String(current)
   }
   return draft
 }
@@ -95,7 +117,7 @@ export function inheritedFieldValue(snapshot: SettingsSnapshot, field: FieldKey)
   const value = field === 'provider' || field === 'model'
     ? snapshot.base?.route?.[field]
     : snapshot.base?.[field]
-  return value === undefined ? '' : String(value)
+  return value === undefined ? DEFAULT_DRAFT_VALUES[field] : String(value)
 }
 
 export function hasOwn(value: unknown, field: string): boolean {

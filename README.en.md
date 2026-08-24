@@ -13,7 +13,7 @@
 - Ambiguous calls, tool mismatch, oversized evidence, reviewer failures, malformed output, and generic approvals without one exact logged action fail closed.
 - When auditing is enabled, any grant requires the final JSONL record to be appended and `fsync`ed first.
 - Manual override reuses DSH's native **Reject / Allow once** panel instead of a large question containing full arguments.
-- The transient Guardian card above the composer stores no raw arguments or evidence; beyond enum-like status fields, it shows only one decision reason capped at 240 characters with common credentials and URL query values redacted.
+- The Guardian card above the composer stores no raw arguments or evidence; beyond enum-like status fields, it shows only one decision reason capped at 240 characters with common credentials and URL query values redacted.
 
 See [Security and audit](docs/security-and-audit.en.md) for details.
 
@@ -64,9 +64,9 @@ Provider and model must be set together or both omitted. See [Configuration](doc
 ## Review experience
 
 1. Clearly safe workspace-local reads may execute directly.
-2. Other targets enter Guardian Review. A transient card above the composer shows Reviewing, Awaiting approval, and the final state.
+2. Other targets enter Guardian Review. A card above the composer shows Reviewing, Awaiting approval, and the final state.
 3. If Guardian denies or is unavailable and policy permits, DSH opens its native one-time approval panel.
-4. The card is collapsed by default and expands to a redacted reason, risk, authorization, manual approval, audit, and duration summaries. Refreshing, switching Sessions, or restarting the Host does not replay old cards.
+4. The card is collapsed by default and keeps the latest result visible while the current Session uses `auto-review`. Refresh, Session switching, and Client plugin reload recover the Host snapshot; after a Host restart, the latest persisted result is recovered from the current audit JSONL. Results produced with auditing disabled or after an audit failure remain only for the current Host lifetime.
 5. The plugin writes no custom Session UI events; JSONL still receives exactly one final line per review.
 
 See [Review flow and Web UI](docs/review-flow.en.md).

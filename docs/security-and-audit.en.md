@@ -21,13 +21,13 @@ Pipelines, redirection, command substitution, multiple commands, interpreters, n
 
 Guardian receives planned arguments and context summaries within configured byte budgets. Use only a provider trusted to process this data. Full tool output and reasoning blocks are omitted.
 
-Ordinary logs and transient live-card payloads exclude:
+Ordinary logs and Guardian-card payloads exclude:
 
 - raw tool arguments;
 - complete evidence/transcript;
 - unprocessed Guardian rationale.
 
-The live UI payload uses owned scalar summaries, enum-like statuses, and one Guardian decision reason capped at 240 characters. Before publication to an in-memory watcher, whitespace is compacted and common token/password/Authorization/API-key values plus URL query values are redacted; the model prompt also forbids repeating commands, arguments, credentials, or other sensitive evidence. The payload is not written to Session history and cannot replay after refresh or restart.
+The live UI payload uses owned scalar summaries, enum-like statuses, and one Guardian decision reason capped at 240 characters. Before watcher publication or audit recovery, whitespace is compacted and common token/password/Authorization/API-key values plus URL query values are redacted; the model prompt also forbids repeating commands, arguments, credentials, or other sensitive evidence. The payload is not written to Session history. Host restart recovery reads an existing final audit record and projects the same minimal fields again.
 
 ## JSONL audit-before-allow
 
@@ -53,6 +53,6 @@ The writer is safe for one Host process only; processes must not share a path.
 ## Two event surfaces
 
 - Observer-only Cordis: `auto-review/started`, `auto-review/completed`. Throwing/rejecting listeners cannot change approval.
-- Transient live UI: in-memory `start`, `status`, and `end` updates reach the current Web Session through a Typert Remote watcher. They are not stored in Session history and are not extra JSONL audit lines.
+- Guardian live UI: in-memory `start`, `status`, and `end` updates plus the latest snapshot reach the current Web Session through a Typert Remote watcher. Host restart may recover a redacted snapshot from an existing final audit line, but the UI writes no Session event or additional audit line.
 
 Both payload families follow minimal field allowlists. The old durable `auto-review/start|status|end` Session path remains under `TODO(dsh-session-events)` but is disabled from production entry points.

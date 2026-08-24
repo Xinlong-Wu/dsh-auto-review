@@ -4,7 +4,7 @@
 
 ## 架构
 
-- Host：`src/index.ts` 连接 `tools/pre-execute` 和 `approval/request`，并挂载 `AutoReviewLiveRemote`；`orchestrator.ts` 管理 Guardian、原生人工审批、审计和生命周期；`LiveReviewHub` 保存有界、无回放的内存 watcher 队列；`audit.ts` 写最终 JSONL。
+- Host：`src/index.ts` 连接 `tools/pre-execute` 和 `approval/request`，并挂载 `AutoReviewLiveRemote`；`orchestrator.ts` 管理 Guardian、原生人工审批、审计和生命周期；`LiveReviewHub` 保存有界 watcher 队列和每 Session 最近快照，Remote 可从当前审计 JSONL 恢复已持久化终态；`audit.ts` 写最终 JSONL。
 - Client：设置卡注册到 `settings.plugin.item`；插件 `apply()` 捕获生成的 Typert Remote 与 timer 回调，再通过 `conversation.input.dock` 的 inject face 交给 `LiveAutoReviewCard` 约每 250 ms 轮询。React 组件不持有 Cordis `ctx`，session 切换后的重新挂载不会越过插件 inject 上下文；Card 与设置共用的样式由 `apply()` 独立安装，不依赖当前禁用的旧 presentation registration；输入框上方的 Card 使用与内置任务卡片相同的 dock 列宽、边框层级和 tip 背景。
 - Host/Client 仅通过 Remote 传递最小 JSON。`src/client/review.ts`、Chat/Tool View/Trajectory registration 和 Host Session append 仍保留并测试，但生产入口已注释并标记 `TODO(dsh-session-events)`。
 
@@ -60,7 +60,7 @@ pnpm rebuild @deepseek-ai/dsh-subprocess-local koffi
 - Guardian 输出、风险策略、取消和 disposal；
 - 原生 approval waterfall 的 allow/reject/cancel/unavailable；
 - audit-before-allow、JSONL 修复/轮转/并发序列；
-- live watcher 无回放、Session 隔离、有界队列、TTL，以及 `start → status → end`；
+- live watcher 最近快照回放、Session/permission 隔离、有界队列与快照、TTL、审计恢复，以及 `start → status → end`；
 - 不追加自定义 Session 事件，实时 payload 字段白名单和判断原因脱敏；
 - 设置卡默认折叠、保存/重置/回滚，Trajectory 控件隐藏；
 - 保留的 legacy Chat node 合并、折叠卡和 Trajectory RunningToolCall → ToolResultNode。
@@ -81,7 +81,7 @@ Web 变更需要重建实际 GUI 使用的 Client artifact，并刷新现有 DSH
 - Shell 分类有意保守；复杂但安全的命令仍可能被审查。
 - Guardian 无法调用只读工具继续调查，只能使用 Host 给出的有界证据。
 - JSONL writer 没有跨进程文件锁。
-- 实时卡片是临时状态：刷新、Session 切换、插件重载或 Host 重启都会清除，且不回放历史。
+- 最近卡片不写入 Session；Host 重启恢复依赖当前审计路径中的 final record。关闭审计、审计失败或审计路径变更后不可从旧路径恢复。
 - 当前不写第三方 Session UI 事件；旧 Session 中已有的不兼容事件不会自动修复。
 - Settings card 需要 Host Settings namespace 与 Plugins Settings Slot；实时卡片还需要 Remote、timer 和 `conversation.input.dock`。
 - 当前 DSH 将内置 permission preset SVG 按名称硬编码，`PresetSpec` 没有 icon 字段。plugin-only 版本无法为 `auto-review` 注册一致图标；需要上游图标扩展点后再实现。

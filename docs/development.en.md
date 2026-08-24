@@ -4,7 +4,7 @@
 
 ## Architecture
 
-- Host: `src/index.ts` connects `tools/pre-execute` and `approval/request` and mounts `AutoReviewLiveRemote`; `orchestrator.ts` owns Guardian, native manual approval, audit, and lifecycle; `LiveReviewHub` owns bounded, non-replaying in-memory watcher queues; `audit.ts` writes final JSONL.
+- Host: `src/index.ts` connects `tools/pre-execute` and `approval/request` and mounts `AutoReviewLiveRemote`; `orchestrator.ts` owns Guardian, native manual approval, audit, and lifecycle; `LiveReviewHub` owns bounded watcher queues and one latest snapshot per retained Session, while the Remote can recover a persisted final state from the current audit JSONL; `audit.ts` writes final JSONL.
 - Client: the settings card registers in `settings.plugin.item`; plugin `apply()` captures the generated Typert Remote and timer callbacks, then supplies them to `LiveAutoReviewCard` through the `conversation.input.dock` inject face for polling roughly every 250 ms. The React component never retains Cordis `ctx`, so a session-switch remount cannot escape the plugin injection context; `apply()` installs the styles shared by the Card and settings independently from the currently disabled legacy presentation registrations; the Card above the composer uses the same dock-column width, border level, and tip background as the built-in task card.
 - Host and Client exchange minimal JSON through the Remote only. `src/client/review.ts`, Chat/Tool View/Trajectory registration, and Host Session appends remain compiled and tested, but production entry points comment them out under `TODO(dsh-session-events)`.
 
@@ -60,7 +60,7 @@ A line such as `Packages: +N -M` only reports pnpm reconciling `node_modules` wi
 - Guardian output, risk policy, cancellation, and disposal;
 - native approval waterfall allow/reject/cancel/unavailable outcomes;
 - audit-before-allow and JSONL repair/rotation/serialization;
-- live watcher no-replay behavior, Session isolation, bounded queues, TTL, and `start → status → end`;
+- live watcher latest-snapshot replay, Session/permission isolation, bounded queues and snapshots, TTL, audit recovery, and `start → status → end`;
 - no custom Session appends, live payload allowlists, and Guardian-reason redaction;
 - default-collapsed settings, save/reset/rollback, and hidden Trajectory control;
 - retained legacy Chat aggregation and Trajectory RunningToolCall → ToolResultNode.
@@ -81,7 +81,7 @@ Web changes require rebuilding the Client artifact used by the existing GUI and 
 - Shell classification is deliberately conservative; complex safe commands may still be reviewed.
 - Guardian cannot call read-only tools for follow-up investigation and decides from bounded Host evidence only.
 - The JSONL writer has no cross-process file lock.
-- Live-card state is transient: refresh, Session switch, plugin reload, or Host restart clears it without history replay.
+- The latest card is not stored in Session history. Host restart recovery depends on a final record under the current audit path; auditing disabled, audit failure, or an audit-path change cannot recover from an older path.
 - No third-party Session UI events are currently written; incompatible events already present in old Sessions are not repaired automatically.
 - The settings card requires the Host Settings namespace and Plugins Settings Slot; the live card also requires Remote, timer, and `conversation.input.dock`.
 - Current DSH hardcodes built-in permission preset SVGs by name, and `PresetSpec` has no icon field. A plugin-only release cannot register a matching `auto-review` icon; this requires an upstream icon extension point.

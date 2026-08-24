@@ -13,7 +13,7 @@
 - 不明确的 call、工具不匹配、证据超限、Reviewer 故障、非法输出和无法还原精确动作的通用审批都会 fail closed。
 - 启用审计时，任何批准都必须先成功追加并 `fsync` 最终 JSONL 记录。
 - 人工覆盖复用 DSH 原生“拒绝 / 允许一次”面板，不再显示包含完整参数的大段问题 UI。
-- 输入框上方的临时 Guardian 卡片不保存原始参数或证据；除枚举状态外，只显示一条最多 240 字符、经常见凭据和 URL query 脱敏的 Guardian 判断原因。
+- 输入框上方的 Guardian 卡片不保存原始参数或证据；除枚举状态外，只显示一条最多 240 字符、经常见凭据和 URL query 脱敏的 Guardian 判断原因。
 
 详细模型见[安全与审计](docs/security-and-audit.md)。
 
@@ -64,9 +64,9 @@ Provider 与 Model 必须同时设置或同时留空。完整字段、默认值�
 ## 审查体验
 
 1. 明确、安全且位于 workspace 内的只读操作可直接执行。
-2. 其他目标进入 Guardian Review；输入框上方的临时卡片依次显示 Reviewing、Awaiting approval 和最终状态。
+2. 其他目标进入 Guardian Review；输入框上方的卡片依次显示 Reviewing、Awaiting approval 和最终状态。
 3. Guardian 拒绝或不可用且策略允许时，DSH 显示原生单次审批面板。
-4. 卡片默认折叠；展开后可查看脱敏判断原因、风险、授权、人工审批、审计和耗时等摘要。刷新、切换 Session 或重启 Host 后不会回放旧卡片。
+4. 卡片默认折叠；当前 Session 使用 `auto-review` 时持续显示最近一次结果。刷新、切换 Session 或 Client 插件重载会从 Host 快照恢复；Host 重启后从当前审计 JSONL 恢复最近一条已持久化结果；关闭审计或审计失败的结果只在当前 Host 生命周期保留。
 5. 插件不写入自定义 Session UI 事件；JSONL 每次审查仍只写一条最终记录。
 
 详见[审查流程与 Web UI](docs/review-flow.md)。

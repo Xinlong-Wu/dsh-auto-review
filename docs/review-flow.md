@@ -12,11 +12,11 @@
 6. Guardian 未批准且 `manualOverride` 允许时，插件调用当前 `approval/request` listener 的 `next()`，复用 DSH 原生 Reject / Allow once 面板；不会克隆请求，也不会递归进入 Auto Review。
 7. 最终 JSONL 审计完成后才可能返回 `allowed-once`。
 
-## 临时实时生命周期
+## 最近 Review 生命周期
 
-Host 只在内存中发布 `start → status → end` 更新。Web 通过 Typert Remote 打开一个当前 Session 的 watcher，并约每 250 ms 轮询；卡片因此可完整显示 Reviewing、Awaiting approval 和最终状态。
+Host 在内存中发布 `start → status → end`，并为有界数量的 Session 保留最近一份 Review 快照。Web 通过 Typert Remote 打开当前 Session 的 watcher，并约每 250 ms 轮询；当前 permission preset 是 `auto-review` 时，watcher 会先回放最近快照，再接收增量更新。
 
-watcher 在打开前不接收历史更新，也不回放旧状态。刷新页面、切换 Session、插件重载或 Host 重启都会清除卡片；同一 Session 的新 `start` 替换旧卡片，只有匹配当前 `reviewId` 的 `status/end` 才会生效。队列、watcher 数量和闲置时间均有上限。
+刷新页面、切换 Session 或 Client 插件重载会重新打开 watcher 并恢复最近状态。Host 重启后，Remote 会从当前审计 JSONL 或其 `.1` 备份查找该 Session 最近一条已持久化 final record，转换为脱敏的 `start + end` 快照；关闭审计或审计失败的结果仅在当前 Host 生命周期内保留。同一 Session 的新 `start` 替换旧卡片，只有匹配当前 `reviewId` 的 `status/end` 才会生效，迟到更新不会覆盖新结果。队列、watcher 数量、闲置时间和内存快照数量均有上限。
 
 插件当前不会向 Session 追加 `auto-review/start`、`auto-review/status` 或 `auto-review/end`。旧的 durable Session 写入以及 Chat/Tool View/Trajectory 投影代码仍保留并标注 `TODO(dsh-session-events)`，但生产入口已禁用。只有 DSH 正式支持第三方 log-only 事件，并能在 JSONL/SQLite、cold load 与 Client replay 中端到端持久化 `ignorable: true` 后，才应恢复该路径。
 
@@ -32,4 +32,4 @@ watcher 在打开前不接收历史更新，也不回放旧状态。刷新页面
 
 ## 取消和故障
 
-请求取消或插件 graceful disposal 会终止 Reviewer，并发布尽力而为的临时取消终态。传输、卡片或 watcher 故障不会改变授权结果；Guardian 策略与 JSONL audit-before-allow 仍是安全边界。Host 硬崩溃不会留下新的自定义 Session 事件，但实时卡片会随内存状态一起消失。
+请求取消或插件 graceful disposal 会终止 Reviewer，并发布尽力而为的取消终态。传输、卡片、watcher 或历史恢复故障不会改变授权结果；Guardian 策略与 JSONL audit-before-allow 仍是安全边界。Host 硬崩溃不会留下新的自定义 Session 事件；重启后只能恢复崩溃前已经完成并成功写入审计的结果。

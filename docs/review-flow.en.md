@@ -12,35 +12,24 @@
 6. If Guardian does not approve and `manualOverride` permits, the plugin calls the current approval listener's `next()`. This reuses DSH's native Reject / Allow once panel without cloning the request or recursively re-entering Auto Review.
 7. `allowed-once` is possible only after the final JSONL audit gate succeeds.
 
-## Durable Session lifecycle
+## Transient live lifecycle
 
-The plugin appends minimal log-only Session events:
+The Host publishes `start → status → end` updates in memory only. Web opens one watcher for the current Session through a Typert Remote and polls roughly every 250 ms, so the card shows the complete Reviewing, Awaiting approval, and final-state transitions.
 
-- `auto-review/start`
-- `auto-review/status`, currently `awaiting-manual-approval`
-- `auto-review/end`
+A watcher receives no updates published before it opens and does not replay old state. Refreshing the page, switching Sessions, reloading the plugin, or restarting the Host clears the card. A new `start` in the same Session replaces the prior card; `status/end` updates apply only when their `reviewId` matches the current card. Queue size, watcher count, and idle lifetime are bounded.
 
-They contain review/call identity, tool name, target kind, bounded summary, the per-review Trajectory boolean, timing, enum-like statuses, duration, audit status, and one Guardian decision reason capped at 240 characters with common credentials and URL query values redacted. They never contain raw arguments or evidence.
+The plugin currently appends no `auto-review/start`, `auto-review/status`, or `auto-review/end` Session events. The former durable Session writes and Chat/Tool View/Trajectory projections remain in source with `TODO(dsh-session-events)` markers but are disabled from production entry points. Restore them only after DSH formally supports third-party log-only events whose `ignorable: true` marker survives JSONL/SQLite persistence, cold load, and Client replay end to end.
 
-These events power Web replay but do not change JSONL rules: JSONL still receives exactly one `auto-review/final` per Review.
+## Live card
 
-## Chat card
+`conversation.input.dock` shows one default-collapsed **Guardian Review** card above the composer. Its header contains the bounded target summary and Reviewing / Awaiting approval / Approved / Allowed once / Denied / Cancelled / Unavailable.
 
-In a normal DSH Web composition, Conversation definitions project one lifecycle as a standard `tool-call` Chat node and register the shared `AutoReviewCard` at `tool.call.toolview / auto_review`. If that Tool View declaration is unavailable, the same component registers at `conversation.chat.node / auto-review`. The card is collapsed by default and shows `Guardian Review`, bounded target summary, and Reviewing / Awaiting approval / Approved / Allowed once / Denied / Cancelled / Unavailable.
+Expanding shows tool, target kind, Guardian status, concise decision reason, risk, authorization, manual approval, audit, and duration without a duplicate Status row. Full commands, URL arguments, and evidence are deliberately absent. The Guardian reason is capped at 240 characters and redacts common credentials and URL query values.
 
-Expanding shows tool, target kind, Guardian status, a concise decision reason, risk, authorization, manual approval, audit, and duration; the duplicate Status row is omitted. Inspect appears only when that Review captured `trajectoryEnabled: true` and DSH supplies an inspect callback; it remains hidden while Trajectory is disabled. Full commands, URL arguments, and evidence are deliberately absent.
+## Trajectory compatibility path
 
-## Trajectory stage
-
-No `trajectory` contribution is emitted by default. The same lifecycle is projected to Trajectory only when that Review captured `trajectoryEnabled: true` at start:
-
-- before completion it is a synthetic `RunningToolCall` with wire name `auto_review` and display title `Guardian Review`;
-- after completion it updates to a synthetic `ToolResultNode`;
-- Host timestamps provide real duration to the official Trajectory renderer;
-- call args/result contain summary and target kind only.
-
-This does not pretend the review was a real main-agent tool call. Current DSH does not retain Step location for third-party standalone settled Tools, so enabled nodes are laid out as orphan tools and may sit outside the original timeline. Setting changes affect later Reviews only.
+The Host schema, environment variables, and old configurations still accept `trajectoryEnabled` for backward compatibility. Web Settings currently hides that field, and the production Client does not register the Trajectory projection, so it has no UI effect for now. The old implementation and its tests remain for restoration after DSH supports safely replayable third-party Session events.
 
 ## Cancellation and failures
 
-Request cancellation or graceful plugin disposal aborts Guardian and attempts to append a cancelled terminal state. A hard Host crash may leave a start-only record, like any other interrupted tool call. Failure to append the Session end UI event is logged, while authorization safety remains enforced by Guardian policy and JSONL audit-before-allow.
+Request cancellation or graceful plugin disposal aborts Guardian and publishes a best-effort transient cancelled state. Transport, card, or watcher failures cannot change authorization; Guardian policy and JSONL audit-before-allow remain the safety boundary. A hard Host crash writes no new custom Session event, but the live card disappears with the in-memory state.

@@ -13,7 +13,7 @@
 - 不明确的 call、工具不匹配、证据超限、Reviewer 故障、非法输出和无法还原精确动作的通用审批都会 fail closed。
 - 启用审计时，任何批准都必须先成功追加并 `fsync` 最终 JSONL 记录。
 - 人工覆盖复用 DSH 原生“拒绝 / 允许一次”面板，不再显示包含完整参数的大段问题 UI。
-- Chat 和 Trajectory 不保存原始参数或证据；除枚举状态外，只额外保存一条最多 240 字符、经常见凭据和 URL query 脱敏的 Guardian 判断原因。
+- 输入框上方的临时 Guardian 卡片不保存原始参数或证据；除枚举状态外，只显示一条最多 240 字符、经常见凭据和 URL query 脱敏的 Guardian 判断原因。
 
 详细模型见[安全与审计](docs/security-and-audit.md)。
 
@@ -41,14 +41,14 @@ pnpm rebuild @deepseek-ai/dsh-subprocess-local koffi
 卸载：
 
 ```bash
-dsh plugin --profile web remove dsh-auto-review
+dsh plugin --profile web remove dsh-auto-review-plugin
 ```
 
 Bundle 保留 DSH 自带的 `read-only`、`workspace-write`、`danger-full-access`，并增加 `auto-review`。Cordis patch 会替换 `permission.config.presets` 整张表；已有自定义 preset 时，请在后续 Profile patch 中重新声明，并始终用 `--dump-config` 检查组合结果。
 
 ## 快速配置
 
-可在 **设置 → 插件 → Auto Review** 中配置。设置卡默认折叠；展开后按审查模型、审查范围、证据预算、人工审批、Trajectory 和审计分组。保存仅写实际变化的字段，Reviewer route 原子更新，失败时回滚。
+可在 **设置 → 插件 → Auto Review** 中配置。设置卡默认折叠；展开后按审查模型、审查范围、证据预算、人工审批和审计分组。保存仅写实际变化的字段，Reviewer route 原子更新，失败时回滚。兼容字段 `trajectoryEnabled` 仍由 Host 接受，但当前 Web 设置已隐藏。
 
 也可使用环境变量：
 
@@ -64,10 +64,10 @@ Provider 与 Model 必须同时设置或同时留空。完整字段、默认值�
 ## 审查体验
 
 1. 明确、安全且位于 workspace 内的只读操作可直接执行。
-2. 其他目标进入 Guardian Review；默认只显示在 Chat，可通过 `trajectoryEnabled` 将其作为 standalone/orphan tool 加入 Trajectory。
+2. 其他目标进入 Guardian Review；输入框上方的临时卡片依次显示 Reviewing、Awaiting approval 和最终状态。
 3. Guardian 拒绝或不可用且策略允许时，DSH 显示原生单次审批面板。
-4. Chat 中保留一个默认折叠的 **Guardian Review** 卡片；展开后可查看风险、授权、人工审批、审计和耗时等摘要。
-5. JSONL 每次审查仍只写一条最终记录。
+4. 卡片默认折叠；展开后可查看脱敏判断原因、风险、授权、人工审批、审计和耗时等摘要。刷新、切换 Session 或重启 Host 后不会回放旧卡片。
+5. 插件不写入自定义 Session UI 事件；JSONL 每次审查仍只写一条最终记录。
 
 详见[审查流程与 Web UI](docs/review-flow.md)。
 

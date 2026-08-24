@@ -4,9 +4,9 @@
 
 ## Architecture
 
-- Host: `src/index.ts` connects `tools/pre-execute` and `approval/request`; `orchestrator.ts` owns Guardian, native manual approval, audit, and lifecycle; `targets.ts`/`evidence.ts` build bounded evidence; `audit.ts` writes final JSONL.
-- Client: the settings card registers in `settings.plugin.item`; `src/client/review.ts` registers Chat and Trajectory Conversation definitions; the same `AutoReviewCard` registers as `tool.call.toolview / auto_review` normally and as `conversation.chat.node / auto-review` when the Tool View declaration is unavailable.
-- Host and Client share minimal JSON through durable Session events; live objects never cross the boundary.
+- Host: `src/index.ts` connects `tools/pre-execute` and `approval/request` and mounts `AutoReviewLiveRemote`; `orchestrator.ts` owns Guardian, native manual approval, audit, and lifecycle; `LiveReviewHub` owns bounded, non-replaying in-memory watcher queues; `audit.ts` writes final JSONL.
+- Client: the settings card registers in `settings.plugin.item`; `LiveAutoReviewCard` polls the generated Typert Remote roughly every 250 ms in `conversation.input.dock` and reuses `AutoReviewStateCard`.
+- Host and Client exchange minimal JSON through the Remote only. `src/client/review.ts`, Chat/Tool View/Trajectory registration, and Host Session appends remain compiled and tested, but production entry points comment them out under `TODO(dsh-session-events)`.
 
 ## TypeScript-only workflow
 
@@ -25,7 +25,7 @@ npm pack --dry-run
 
 `pnpm verify` runs the release gates. Git tracks no `.js/.mjs/.cjs`; runtime artifacts are generated only under ignored, publishable `lib/`.
 
-The Client bundle uses DSH ModuleLoader with React external. Official rc.7 types come from runtime, settings, slots, conversation, tool, and trajectory peer dependencies.
+The Client bundle uses DSH ModuleLoader with React external. The Typert generator produces the `./typert` and `./remote` artifacts before Client typecheck/bundling, and `zod` is bundled into the Client. The Cordis patch must use manifest package identity `dsh-auto-review-plugin` so the Host loader discovers the contract.
 
 ## pnpm dependency build-script approval
 
@@ -60,9 +60,10 @@ A line such as `Packages: +N -M` only reports pnpm reconciling `node_modules` wi
 - Guardian output, risk policy, cancellation, and disposal;
 - native approval waterfall allow/reject/cancel/unavailable outcomes;
 - audit-before-allow and JSONL repair/rotation/serialization;
-- Session lifecycle field allowlists;
-- default-collapsed settings and save/reset/rollback;
-- Chat aggregation and Trajectory RunningToolCall → ToolResultNode.
+- live watcher no-replay behavior, Session isolation, bounded queues, TTL, and `start → status → end`;
+- no custom Session appends, live payload allowlists, and Guardian-reason redaction;
+- default-collapsed settings, save/reset/rollback, and hidden Trajectory control;
+- retained legacy Chat aggregation and Trajectory RunningToolCall → ToolResultNode.
 
 ## Local installation verification
 
@@ -80,6 +81,7 @@ Web changes require rebuilding the Client artifact used by the existing GUI and 
 - Shell classification is deliberately conservative; complex safe commands may still be reviewed.
 - Guardian cannot call read-only tools for follow-up investigation and decides from bounded Host evidence only.
 - The JSONL writer has no cross-process file lock.
-- A hard Host crash may leave a start-only UI lifecycle, like any interrupted tool call.
-- The settings card requires both the Host Settings namespace and Plugins Settings Slot.
+- Live-card state is transient: refresh, Session switch, plugin reload, or Host restart clears it without history replay.
+- No third-party Session UI events are currently written; incompatible events already present in old Sessions are not repaired automatically.
+- The settings card requires the Host Settings namespace and Plugins Settings Slot; the live card also requires Remote, timer, and `conversation.input.dock`.
 - Current DSH hardcodes built-in permission preset SVGs by name, and `PresetSpec` has no icon field. A plugin-only release cannot register a matching `auto-review` icon; this requires an upstream icon extension point.

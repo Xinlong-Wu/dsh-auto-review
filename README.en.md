@@ -13,7 +13,7 @@
 - Ambiguous calls, tool mismatch, oversized evidence, reviewer failures, malformed output, and generic approvals without one exact logged action fail closed.
 - When auditing is enabled, any grant requires the final JSONL record to be appended and `fsync`ed first.
 - Manual override reuses DSH's native **Reject / Allow once** panel instead of a large question containing full arguments.
-- Chat and Trajectory never store raw arguments or evidence; beyond enum-like status fields, they store only one Guardian decision reason capped at 240 characters with common credentials and URL query values redacted.
+- The transient Guardian card above the composer stores no raw arguments or evidence; beyond enum-like status fields, it shows only one decision reason capped at 240 characters with common credentials and URL query values redacted.
 
 See [Security and audit](docs/security-and-audit.en.md) for details.
 
@@ -41,14 +41,14 @@ Do not use `pnpm approve-builds --all` unless every pending dependency has been 
 Remove it with:
 
 ```bash
-dsh plugin --profile web remove dsh-auto-review
+dsh plugin --profile web remove dsh-auto-review-plugin
 ```
 
 The Bundle preserves DSH's `read-only`, `workspace-write`, and `danger-full-access` entries and adds `auto-review`. The Cordis patch replaces the complete `permission.config.presets` table. Restate existing custom presets in a later Profile patch and always inspect the final composition with `--dump-config`.
 
 ## Quick configuration
 
-Open **Settings → Plugins → Auto Review**. The card is collapsed by default; its expanded body groups review model settings, review scope, evidence budgets, manual approval, Trajectory, and audit settings. Save writes changed fields only, updates the reviewer route atomically, and rolls back failed transactions.
+Open **Settings → Plugins → Auto Review**. The card is collapsed by default; its expanded body groups review model settings, review scope, evidence budgets, manual approval, and audit settings. Save writes changed fields only, updates the reviewer route atomically, and rolls back failed transactions. The Host still accepts compatibility field `trajectoryEnabled`, but Web Settings currently hides it.
 
 Environment variables are also supported:
 
@@ -64,10 +64,10 @@ Provider and model must be set together or both omitted. See [Configuration](doc
 ## Review experience
 
 1. Clearly safe workspace-local reads may execute directly.
-2. Other targets enter Guardian Review. It appears in Chat by default; `trajectoryEnabled` can also add it to Trajectory as a standalone/orphan tool.
+2. Other targets enter Guardian Review. A transient card above the composer shows Reviewing, Awaiting approval, and the final state.
 3. If Guardian denies or is unavailable and policy permits, DSH opens its native one-time approval panel.
-4. Chat retains one default-collapsed **Guardian Review** card with risk, authorization, manual approval, audit, and duration summaries.
-5. JSONL still receives exactly one final line per review.
+4. The card is collapsed by default and expands to a redacted reason, risk, authorization, manual approval, audit, and duration summaries. Refreshing, switching Sessions, or restarting the Host does not replay old cards.
+5. The plugin writes no custom Session UI events; JSONL still receives exactly one final line per review.
 
 See [Review flow and Web UI](docs/review-flow.en.md).
 

@@ -21,13 +21,13 @@
 
 Guardian 会收到经字节预算约束的待执行参数和上下文摘要。请只使用可信的数据处理 Provider。完整工具输出和 reasoning block 不会发送。
 
-普通日志、durable Session UI 事件、Chat 卡片和 Trajectory 节点不包含：
+普通日志和临时实时卡片 payload 不包含：
 
 - raw tool arguments；
 - 完整 evidence/transcript；
 - 未经处理的 Guardian rationale。
 
-这些 UI 表面使用 owned scalar summary、枚举状态，以及一条最多 240 字符的 Guardian 判断原因。写入 Session 前会压缩空白，并遮盖常见 token/password/Authorization/API key 值及 URL query values；模型提示也明确禁止复述命令、参数、凭据和其他敏感证据。
+实时 UI payload 使用 owned scalar summary、枚举状态，以及一条最多 240 字符的 Guardian 判断原因。发布到内存 watcher 前会压缩空白，并遮盖常见 token/password/Authorization/API key 值及 URL query values；模型提示也明确禁止复述命令、参数、凭据和其他敏感证据。payload 不写入 Session 历史，刷新或重启后不可回放。
 
 ## JSONL audit-before-allow
 
@@ -50,9 +50,9 @@ ${DSH_HOME:-~/.dsh}/audit/auto-review.jsonl
 
 Writer 只保证单 Host 进程安全；多个进程不得共享同一路径。
 
-## 两类事件
+## 两类事件表面
 
 - observer-only Cordis：`auto-review/started`、`auto-review/completed`。监听器抛错或异步拒绝不会改变审批结果。
-- durable Session UI：`auto-review/start`、`auto-review/status`、`auto-review/end`。用于 Chat/Trajectory 回放，不是额外 JSONL audit line。
+- transient live UI：内存中的 `start`、`status`、`end` 更新通过 Typert Remote watcher 传给当前 Web Session，不写入 Session，也不是额外 JSONL audit line。
 
-两类 payload 都受最小字段白名单约束。
+两类 payload 都受最小字段白名单约束。旧 `auto-review/start|status|end` durable Session 路径保留为 `TODO(dsh-session-events)`，生产入口已禁用。

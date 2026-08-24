@@ -105,6 +105,29 @@ test('client artifact registers the expected module and TSX runtime dependencies
   assert.deepEqual(plugin.inject, ['slots', 'remote', 'timer'])
 })
 
+test('production Client installs styles without enabling legacy presentation', async () => {
+  const { plugin } = await loadClient()
+  let appended
+  const previous = globalThis.document
+  globalThis.document = {
+    getElementById() { return null },
+    createElement(tag) {
+      assert.equal(tag, 'style')
+      return { id: '', dataset: {}, textContent: '', remove() {} }
+    },
+    head: { appendChild(style) { appended = style } },
+  }
+  try {
+    await plugin.apply(clientContext(() => {}))
+  } finally {
+    if (previous === undefined) delete globalThis.document
+    else globalThis.document = previous
+  }
+  assert.equal(appended.id, 'dsh-auto-review-client-style')
+  assert.equal(appended.dataset.plugin, 'dsh-auto-review')
+  assert.match(appended.textContent, /\.auto-review-settings,.auto-review-card/)
+})
+
 test('production Client registers only the transient live dock, not legacy projections', async () => {
   const { plugin } = await loadClient()
   const slotNames = []

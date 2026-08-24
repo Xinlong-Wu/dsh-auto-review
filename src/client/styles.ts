@@ -1,3 +1,5 @@
+import type { ClientContext } from '@deepseek-ai/dsh-client-runtime/client'
+
 export const STYLE_ID = 'dsh-auto-review-client-style'
 
 export const STYLE = `
@@ -17,3 +19,16 @@ export const STYLE = `
 .auto-review-error{color:var(--dsw-alias-state-error-primary)}
 .auto-review-inspect{align-self:flex-start;border:1px solid var(--dsw-alias-border-l3);border-radius:8px;background:var(--dsw-alias-button-elevated-fill);color:var(--dsw-alias-label-primary);padding:5px 8px;font:inherit;cursor:pointer}.auto-review-inspect:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:1px}
 `
+
+export function installAutoReviewStyles(ctx: ClientContext): void {
+  ctx.effect(() => {
+    if (typeof document === 'undefined') return () => {}
+    if (document.getElementById(STYLE_ID) !== null) return () => {}
+    const style = document.createElement('style')
+    style.id = STYLE_ID
+    style.dataset.plugin = 'dsh-auto-review'
+    style.textContent = STYLE
+    document.head.appendChild(style)
+    return () => { style.remove() }
+  }, 'auto-review: Client styles')
+}

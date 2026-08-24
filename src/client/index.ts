@@ -16,6 +16,7 @@ import {
 } from './settings-controller.js'
 import { installAutoReviewPresentation } from './presentation.js'
 import { LiveAutoReviewCard } from './LiveAutoReviewCard.js'
+import { installAutoReviewStyles } from './styles.js'
 
 const inject = ['slots', 'remote', 'timer']
 // TODO(dsh-session-events): Restore `conversationEvents` as a hard dependency together with
@@ -27,6 +28,7 @@ async function apply(ctx: ClientContext): Promise<void> {
   const liveRemote = ctx.get('remote.autoReviewLive') as ClientContext['remote']['autoReviewLive'] | undefined
   if (liveRemote === undefined) throw new Error('auto-review Client Remote namespace was not mounted')
   const scheduleInterval = ctx.interval.bind(ctx)
+  installAutoReviewStyles(ctx)
 
   // TODO(dsh-session-events): Restore the legacy Chat/Tool View/Trajectory projection after DSH
   // supports ignorable third-party Session events across persistence and Client replay.

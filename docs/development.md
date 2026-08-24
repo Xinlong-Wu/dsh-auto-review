@@ -5,7 +5,7 @@
 ## 架构
 
 - Host：`src/index.ts` 连接 `tools/pre-execute` 和 `approval/request`，并挂载 `AutoReviewLiveRemote`；`orchestrator.ts` 管理 Guardian、原生人工审批、审计和生命周期；`LiveReviewHub` 保存有界、无回放的内存 watcher 队列；`audit.ts` 写最终 JSONL。
-- Client：设置卡注册到 `settings.plugin.item`；插件 `apply()` 捕获生成的 Typert Remote 与 timer 回调，再通过 `conversation.input.dock` 的 inject face 交给 `LiveAutoReviewCard` 约每 250 ms 轮询。React 组件不持有 Cordis `ctx`，session 切换后的重新挂载不会越过插件 inject 上下文。
+- Client：设置卡注册到 `settings.plugin.item`；插件 `apply()` 捕获生成的 Typert Remote 与 timer 回调，再通过 `conversation.input.dock` 的 inject face 交给 `LiveAutoReviewCard` 约每 250 ms 轮询。React 组件不持有 Cordis `ctx`，session 切换后的重新挂载不会越过插件 inject 上下文；Card 与设置共用的样式由 `apply()` 独立安装，不依赖当前禁用的旧 presentation registration。
 - Host/Client 仅通过 Remote 传递最小 JSON。`src/client/review.ts`、Chat/Tool View/Trajectory registration 和 Host Session append 仍保留并测试，但生产入口已注释并标记 `TODO(dsh-session-events)`。
 
 ## TypeScript-only 工作流

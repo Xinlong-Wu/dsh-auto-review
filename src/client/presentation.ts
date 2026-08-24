@@ -6,7 +6,6 @@ import {
   autoReviewTrajectoryDefinition,
   setNativeAutoReviewChatEnabled,
 } from './review.js'
-import { STYLE, STYLE_ID } from './styles.js'
 
 export function installAutoReviewPresentation(ctx: ClientContext): void {
   const lifecycleDisposers: Array<() => void> = [
@@ -31,16 +30,6 @@ export function installAutoReviewPresentation(ctx: ClientContext): void {
       }
     }),
   ]
-  ctx.effect(() => {
-    if (typeof document === 'undefined') return () => {}
-    if (document.getElementById(STYLE_ID) !== null) return () => {}
-    const style = document.createElement('style')
-    style.id = STYLE_ID
-    style.dataset.plugin = 'dsh-auto-review'
-    style.textContent = STYLE
-    document.head.appendChild(style)
-    return () => { style.remove() }
-  }, 'auto-review: Client styles')
   ctx.effect(() => () => {
     setNativeAutoReviewChatEnabled(false)
     while (lifecycleDisposers.length > 0) lifecycleDisposers.pop()?.()

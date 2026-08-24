@@ -26,6 +26,8 @@ import { findPlannedAction, sandboxEscalationTarget } from './evidence.js'
 import { deepFreeze } from './freeze.js'
 import { orchestrateReview } from './orchestrator.js'
 import { createPendingTargetStore } from './pending-targets.js'
+import { LiveReviewHub } from './live-review.js'
+import { AutoReviewLiveRemote } from './live-remote.js'
 import {
   classifyProactiveTarget,
   createExtensionTarget,
@@ -121,16 +123,19 @@ function track<T>(active: Set<Promise<unknown>>, operation: Promise<T>): Promise
   return operation
 }
 
-export function apply(ctx: Context, inputConfig: ConfigInput = {}): void {
+export async function apply(ctx: Context, inputConfig: ConfigInput = {}): Promise<void> {
   const configs = createConfigController(inputConfig)
   const lifecycle = new AbortController()
   const active = new Set<Promise<unknown>>()
   const pendingTargets = createPendingTargetStore<Session, ReviewTarget, AbortSignal>()
   const audit = createAuditWriter({ logger: ctx.logger })
+  const live = new LiveReviewHub()
+  await ctx.plugin(AutoReviewLiveRemote, { hub: live })
 
   ctx.effect(() => async () => {
     lifecycle.abort(new Error('auto-review plugin disposed'))
     pendingTargets.clear()
+    live.clear()
     await Promise.allSettled(active)
     await audit.dispose()
   }, 'auto-review: abort and drain active reviews and audit')
@@ -208,6 +213,7 @@ export function apply(ctx: Context, inputConfig: ConfigInput = {}): void {
       config,
       lifecycleSignal: lifecycle.signal,
       audit,
+      live,
     }).then((result) => {
       if (request.signal?.aborted || lifecycle.signal.aborted) return 'cancelled'
       logDecision(ctx, request, result)

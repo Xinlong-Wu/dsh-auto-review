@@ -25,7 +25,7 @@
 
 - insert:
     - id: auto-review
-      name: dsh-auto-review
+      name: dsh-auto-review-plugin
       config:
         provider: !!js process.env.DSH_AUTO_REVIEW_PROVIDER
         model: !!js process.env.DSH_AUTO_REVIEW_MODEL

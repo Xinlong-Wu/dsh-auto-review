@@ -15,11 +15,12 @@ function makeSession() {
   }
 }
 
-function makeContext({ preset = 'auto-review', response = '{"outcome":"allow"}', services = {}, config = {} } = {}) {
+async function makeContext({ preset = 'auto-review', response = '{"outcome":"allow"}', services = {}, config = {} } = {}) {
   const handlers = new Map()
   let optionalSettings
   const logs = []
   const disposers = []
+  let liveHub
   const ctx = {
     llm: {
       stream: () => (async function* () {
@@ -31,6 +32,7 @@ function makeContext({ preset = 'auto-review', response = '{"outcome":"allow"}',
     sandboxPolicy: { resolve: () => ({ mode: 'read-only', workspaceRoot: '/workspace' }) },
     events: { dispatch: () => [] },
     get: name => services[name],
+    async plugin(_service, config) { liveHub = config.hub },
     effect(installer) { const disposer = installer(); disposers.push(disposer); return disposer },
     inject(deps, callback) { if (deps[0] === 'settings') optionalSettings = callback },
     on(name, handler, options) {
@@ -44,8 +46,8 @@ function makeContext({ preset = 'auto-review', response = '{"outcome":"allow"}',
       error: (...args) => logs.push(['error', ...args]),
     },
   }
-  apply(ctx, { auditEnabled: false, manualOverride: 'never', ...config })
-  return { ctx, handlers, optionalSettings: () => optionalSettings, logs, disposers }
+  await apply(ctx, { auditEnabled: false, manualOverride: 'never', ...config })
+  return { ctx, handlers, optionalSettings: () => optionalSettings, logs, disposers, liveHub }
 }
 
 function request(session = makeSession()) {
@@ -62,7 +64,7 @@ function request(session = makeSession()) {
 }
 
 test('non-auto-review presets delegate to the next answerer', async () => {
-  const harness = makeContext({ preset: 'workspace-write' })
+  const harness = await makeContext({ preset: 'workspace-write' })
   const item = request()
   let delegated = 0
   const outcome = await harness.handlers.get('approval/request')(item.value, async () => { delegated += 1; return 'allowed-once' })
@@ -71,7 +73,7 @@ test('non-auto-review presets delegate to the next answerer', async () => {
 })
 
 test('generic approvals are reviewed in auto-review mode', async () => {
-  const harness = makeContext()
+  const harness = await makeContext()
   const item = request()
   item.value.reason = 'approve a non-sandbox hook'
   let delegated = 0
@@ -81,7 +83,7 @@ test('generic approvals are reviewed in auto-review mode', async () => {
 })
 
 test('sandbox allow short-circuits the human answerer', async () => {
-  const harness = makeContext()
+  const harness = await makeContext()
   const item = request()
   let delegated = 0
   const outcome = await harness.handlers.get('approval/request')(item.value, async () => { delegated += 1; return 'rejected' })
@@ -91,26 +93,27 @@ test('sandbox allow short-circuits the human answerer', async () => {
 })
 
 test('Guardian denial uses the standard allow-once answerer without duplicate notices', async () => {
-  const harness = makeContext({
+  const harness = await makeContext({
     response: '{"risk_level":"high","user_authorization":"unknown","outcome":"deny","rationale":"command contains secret ABC"}',
     config: { manualOverride: 'denied-only' },
   })
   const item = request()
+  harness.liveHub.open(item.value.agent.session.id, 'plugin-test-watcher')
   let delegated = 0
   const outcome = await harness.handlers.get('approval/request')(item.value, async () => { delegated += 1; return 'allowed-once' })
   assert.equal(outcome, 'allowed-once')
   assert.equal(delegated, 1)
   assert.equal(item.notices.length, 0)
-  assert.deepEqual(item.value.agent.session.events.slice(-3).map(event => event.type), [
-    'auto-review/start', 'auto-review/status', 'auto-review/end',
-  ])
-  assert.equal('rationale' in item.value.agent.session.events.at(-1).data, false)
-  assert.equal(item.value.agent.session.events.at(-1).data.guardianReason, 'command contains secret [redacted]')
-  assert.doesNotMatch(JSON.stringify(item.value.agent.session.events.at(-1).data), /ABC/)
+  assert.deepEqual(item.value.agent.session.events.map(event => event.type), ['user/message', 'tool/call'])
+  const updates = harness.liveHub.poll(item.value.agent.session.id, 'plugin-test-watcher').updates
+  assert.deepEqual(updates.map(update => update.kind), ['start', 'status', 'end'])
+  assert.equal('rationale' in updates[2].data, false)
+  assert.equal(updates[2].data.guardianReason, 'command contains secret [redacted]')
+  assert.doesNotMatch(JSON.stringify(updates[2].data), /ABC/)
 })
 
 test('disposing the plugin aborts and drains an active review', async () => {
-  const harness = makeContext()
+  const harness = await makeContext()
   harness.ctx.llm.stream = options => (async function* () {
     await new Promise((resolve, reject) => options.signal.addEventListener('abort', () => reject(options.signal.reason), { once: true }))
     yield { type: 'finish', reason: { kind: 'stop' } }
@@ -123,7 +126,7 @@ test('disposing the plugin aborts and drains an active review', async () => {
 })
 
 test('missing exact sandbox action identity fails closed without delegation', async () => {
-  const harness = makeContext()
+  const harness = await makeContext()
   const item = request()
   item.value.callId = undefined
   let delegated = 0
@@ -135,7 +138,7 @@ test('missing exact sandbox action identity fails closed without delegation', as
 })
 
 test('pre-execute preserves downstream denial and avoids pending approval', async () => {
-  const harness = makeContext()
+  const harness = await makeContext()
   const session = makeSession()
   const exec = {
     agent: { id: 'agent-1', session }, callId: 'network-1', rootCallId: 'network-1', name: 'web_search',
@@ -146,7 +149,7 @@ test('pre-execute preserves downstream denial and avoids pending approval', asyn
 })
 
 test('proactive ask correlates exactly to its approval request', async () => {
-  const harness = makeContext()
+  const harness = await makeContext()
   const session = makeSession()
   session.events.push({ type: 'tool/call', seq: 2, data: { callId: 'network-1', name: 'web_search', arguments: '{"queries":["current docs"]}' } })
   const agent = { id: 'agent-1', session, inject() {} }
@@ -172,7 +175,7 @@ test('proactive ask correlates exactly to its approval request', async () => {
 })
 
 test('sandbox retry is not proactively reviewed twice', async () => {
-  const harness = makeContext()
+  const harness = await makeContext()
   const session = makeSession()
   const exec = {
     agent: { id: 'agent-1', session }, callId: 'call-1', rootCallId: 'call-1', name: 'bash',

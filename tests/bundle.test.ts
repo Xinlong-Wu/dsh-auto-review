@@ -23,13 +23,22 @@ test('bundle inserts the Host row and publishes a Web client entry', () => {
     tag: 'latest',
     registry: 'https://registry.npmjs.org/',
   })
-  assert.match(patch, /id: auto-review\n\s+name: dsh-auto-review/)
+  assert.match(patch, /id: auto-review\n\s+name: dsh-auto-review-plugin/)
   assert.equal(manifest.dsh.bundle.patch, './cordis.patch.yml')
   assert.equal(manifest.dsh.client.platform, 'web')
   assert.deepEqual(manifest.exports['./client'], {
     types: './lib/types/client/index.d.ts',
     default: './lib/client.js',
   })
+  assert.deepEqual(manifest.exports['./typert'], {
+    types: './lib/typert.host.d.ts',
+    default: './lib/typert.host.js',
+  })
+  assert.deepEqual(manifest.exports['./remote'], {
+    types: './lib/typert.remote-client.d.ts',
+    default: './lib/typert.remote-client.js',
+  })
+  assert.ok(manifest.dsh.client.inject.includes('@deepseek-ai/dsh-api-remotes'))
   assert.ok(manifest.files.includes('README.md'))
   assert.ok(manifest.files.includes('README.en.md'))
 })

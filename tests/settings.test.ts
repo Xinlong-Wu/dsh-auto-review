@@ -31,11 +31,12 @@ test('optional settings owns live config and restores base on disposal', async (
     logger: { info() {}, warn() {}, error() {} },
     events: { dispatch: () => [] },
     get: () => undefined,
+    async plugin() {},
     effect(installer) { return installer() },
     inject(_deps, callback) { optionalCallback = callback },
     on(name, callback) { handlers.set(name, callback) },
   }
-  apply(ctx, { provider: 'base', model: 'm', auditEnabled: false, manualOverride: 'never' })
+  await apply(ctx, { provider: 'base', model: 'm', auditEnabled: false, manualOverride: 'never' })
 
   let watcher
   let effectDisposer
@@ -64,7 +65,7 @@ test('optional settings owns live config and restores base on disposal', async (
   assert.deepEqual(routes, [['settings', 'm'], ['updated', 'm'], ['base', 'm']])
 })
 
-test('absence of settings does not prevent core activation', () => {
+test('absence of settings does not prevent core activation', async () => {
   const handlers = new Map()
   const ctx = {
     llm: { stream: responseStream },
@@ -72,11 +73,12 @@ test('absence of settings does not prevent core activation', () => {
     sandboxPolicy: { resolve: () => ({ mode: 'read-only', workspaceRoot: '/w' }) },
     events: { dispatch: () => [] },
     get: () => undefined,
+    async plugin() {},
     effect(installer) { return installer() },
     inject() {},
     on(name, callback) { handlers.set(name, callback) },
   }
-  apply(ctx, { provider: 'base', model: 'm', auditEnabled: false })
+  await apply(ctx, { provider: 'base', model: 'm', auditEnabled: false })
   assert.equal(typeof handlers.get('approval/request'), 'function')
   assert.equal(typeof handlers.get('tools/pre-execute'), 'function')
 })

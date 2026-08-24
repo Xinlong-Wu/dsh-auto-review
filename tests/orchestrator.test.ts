@@ -9,6 +9,7 @@ function fixture(response = '{"outcome":"allow"}') {
     { type: 'tool/call', seq: 1, data: { callId: 'c', name: 'web_fetch', arguments: '{"url":"https://example.com"}' } },
   ]
   const appended = []
+  const liveUpdates = []
   const session = {
     id: 's', header: { cwd: '/workspace' }, events,
     append(type, data) { appended.push([type, data]); return { type, seq: events.length + appended.length - 1, time: Date.now(), data } },
@@ -34,7 +35,7 @@ function fixture(response = '{"outcome":"allow"}') {
     argumentsBytes: 29, argumentsSha256: 'hash', networkTargets: [{ protocol: 'https', host: 'example.com', port: 443 }],
     summary: 'web_fetch outbound network request',
   }
-  return { ctx, request, target, observed, appended }
+  return { ctx, request, target, observed, appended, liveUpdates, live: { publish(update) { liveUpdates.push(update) } } }
 }
 
 test('orchestrator emits one live pair and persists one final allow record', async () => {
@@ -52,11 +53,12 @@ test('orchestrator emits one live pair and persists one final allow record', asy
   assert.equal(records[0].type, 'auto-review/final')
   assert.deepEqual(value.observed.map(entry => entry[0]), ['auto-review/started', 'auto-review/completed'])
   assert.equal(value.observed[1][1].auditPersisted, true)
-  assert.deepEqual(value.appended.map(entry => entry[0]), ['auto-review/start', 'auto-review/end'])
-  assert.equal(value.appended[0][1].trajectoryEnabled, true)
-  assert.equal('rationale' in value.appended[1][1], false)
-  assert.equal(value.appended[1][1].guardianReason, null)
-  assert.equal('arguments' in value.appended[0][1], false)
+  assert.deepEqual(value.appended, [])
+  assert.deepEqual(value.liveUpdates.map(update => update.kind), ['start', 'end'])
+  assert.equal(value.liveUpdates[0].data.trajectoryEnabled, true)
+  assert.equal('rationale' in value.liveUpdates[1].data, false)
+  assert.equal(value.liveUpdates[1].data.guardianReason, null)
+  assert.equal('arguments' in value.liveUpdates[0].data, false)
 })
 
 test('audit failure converts an automated grant to unavailable', async () => {
@@ -89,9 +91,10 @@ test('manual approval preserves Guardian denial and still audits before allow', 
   assert.equal(result.guardian.status, 'denied')
   assert.equal(result.manualOverride.outcome, 'approved')
   assert.equal(result.record.decisionSource, 'manual-override')
-  assert.deepEqual(value.appended.map(entry => entry[0]), ['auto-review/start', 'auto-review/status', 'auto-review/end'])
-  assert.equal(value.appended[1][1].phase, 'awaiting-manual-approval')
-  assert.equal(value.appended[2][1].guardianReason, 'network risk')
+  assert.deepEqual(value.appended, [])
+  assert.deepEqual(value.liveUpdates.map(update => update.kind), ['start', 'status', 'end'])
+  assert.equal(value.liveUpdates[1].data.phase, 'awaiting-manual-approval')
+  assert.equal(value.liveUpdates[2].data.guardianReason, 'network risk')
 })
 
 test('throwing and rejecting observers cannot alter the approval result', async () => {

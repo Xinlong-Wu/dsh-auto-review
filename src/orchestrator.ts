@@ -13,15 +13,14 @@ import type { AuditAppendResult, AuditFinalRecord, AuditWriter } from './audit.j
 import type { ResolvedConfig } from './config.js'
 import {
   AUTO_REVIEW_COMPLETED,
-  AUTO_REVIEW_END_EVENT,
   AUTO_REVIEW_STARTED,
-  AUTO_REVIEW_START_EVENT,
-  AUTO_REVIEW_STATUS_EVENT,
   emitObserved,
   guardianReasonSummary,
 } from './events.js'
 import type { AutoReviewEndData, AutoReviewStartData, AutoReviewStatusData } from './events.js'
 import { deepFreeze } from './freeze.js'
+import type { LiveReviewPublisher } from './live-review.js'
+import type { LiveReviewUpdate } from './live-contract.js'
 
 export type { ApprovalOutcome } from '@deepseek-ai/dsh-user-approval'
 
@@ -50,6 +49,14 @@ interface ReviewContext {
 
 type ManualState = ManualOverrideResult | Readonly<{ requested: false; outcome: 'not-needed' }>
 type AuditStatus = AuditAppendResult | Readonly<{ persisted: false; disabled: false; path: null }>
+
+function publishLive(ctx: ReviewContext, live: LiveReviewPublisher, update: LiveReviewUpdate): void {
+  try {
+    live.publish(update)
+  } catch (error: unknown) {
+    ctx.logger?.warn?.(`auto-review live UI update failed: ${error instanceof Error ? error.message : String(error)}`)
+  }
+}
 
 export interface OrchestrationResult {
   readonly approvalOutcome: ApprovalOutcome
@@ -94,8 +101,9 @@ export async function orchestrateReview(input: {
   config: ResolvedConfig
   lifecycleSignal: AbortSignal
   audit: AuditWriter
+  live: LiveReviewPublisher
 }): Promise<OrchestrationResult> {
-  const { ctx, request, requestApproval, target, config, lifecycleSignal, audit } = input
+  const { ctx, request, requestApproval, target, config, lifecycleSignal, audit, live } = input
   const reviewId = randomUUID()
   const startedAt = Date.now()
   const startData: AutoReviewStartData = deepFreeze({
@@ -108,7 +116,10 @@ export async function orchestrateReview(input: {
     trajectoryEnabled: config.trajectoryEnabled,
     startedAt,
   })
-  request.agent.session.append(AUTO_REVIEW_START_EVENT, startData)
+  // TODO(dsh-session-events): Restore this durable lifecycle write when DSH exposes a supported
+  // third-party log-only event API that persists `ignorable: true` end-to-end.
+  // request.agent.session.append(AUTO_REVIEW_START_EVENT, startData)
+  publishLive(ctx, live, { kind: 'start', sessionId: request.agent.session.id, data: startData })
   emitObserved(ctx, AUTO_REVIEW_STARTED, { ...startData, sessionId: request.agent.session.id })
 
   let automated: GuardianResult
@@ -151,7 +162,9 @@ export async function orchestrateReview(input: {
           phase: 'awaiting-manual-approval',
           changedAt: Date.now(),
         })
-        request.agent.session.append(AUTO_REVIEW_STATUS_EVENT, statusData)
+        // TODO(dsh-session-events): Restore after DSH can persist ignorable third-party log-only events.
+        // request.agent.session.append(AUTO_REVIEW_STATUS_EVENT, statusData)
+        publishLive(ctx, live, { kind: 'status', sessionId: request.agent.session.id, data: statusData })
       },
     })
     if (manualOverride.outcome === 'approved') candidateOutcome = 'allowed-once'
@@ -211,11 +224,14 @@ export async function orchestrateReview(input: {
     auditDisabled: auditResult.disabled,
     auditFailure: auditFailure === undefined ? null : 'audit-write-failed',
   })
-  try {
-    request.agent.session.append(AUTO_REVIEW_END_EVENT, endData)
-  } catch (error: unknown) {
-    ctx.logger?.warn?.(`auto-review session end event failed: ${error instanceof Error ? error.message : String(error)}`)
-  }
+  // TODO(dsh-session-events): Restore this guarded durable end write when DSH supports
+  // ignorable third-party log-only events across persistence and replay.
+  // try {
+  //   request.agent.session.append(AUTO_REVIEW_END_EVENT, endData)
+  // } catch (error: unknown) {
+  //   ctx.logger?.warn?.(`auto-review session end event failed: ${error instanceof Error ? error.message : String(error)}`)
+  // }
+  publishLive(ctx, live, { kind: 'end', sessionId: request.agent.session.id, data: endData })
   emitObserved(ctx, AUTO_REVIEW_COMPLETED, { ...startData, ...endData, sessionId: request.agent.session.id })
   return Object.freeze({ approvalOutcome: finalOutcome, guardian, manualOverride, record: completedRecord, audit: auditResult, auditFailure })
 }

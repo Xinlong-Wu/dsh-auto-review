@@ -4,7 +4,7 @@ import { inheritedFieldValue, validateDraft, valuesToDraft } from '../src/client
 
 test('missing fields from an older Settings snapshot receive valid current defaults', () => {
   const draft = valuesToDraft({})
-  assert.equal(draft.trajectoryEnabled, 'false')
+  assert.equal(Object.hasOwn(draft, 'trajectoryEnabled'), false)
   assert.equal(draft.reviewShell, 'true')
   assert.equal(draft.timeoutMs, '30000')
   assert.equal(validateDraft(draft), undefined)
@@ -14,5 +14,5 @@ test('resetting a field missing from the inherited snapshot uses its current def
   const snapshot = {
     status: 'ready', value: {}, base: {}, user: {}, revision: 1, writable: true, mode: 'host',
   }
-  assert.equal(inheritedFieldValue(snapshot, 'trajectoryEnabled'), 'false')
+  assert.equal(inheritedFieldValue(snapshot, 'reviewShell'), 'true')
 })

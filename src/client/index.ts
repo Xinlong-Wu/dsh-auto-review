@@ -1,5 +1,8 @@
+import { createElement } from 'react'
 import type { ClientContext } from '@deepseek-ai/dsh-client-runtime/client'
+import type {} from '@deepseek-ai/dsh-api-remotes/client'
 import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
+import autoReviewRemote from 'dsh-auto-review-plugin/remote'
 import type {} from '@deepseek-ai/dsh-client-ui-settings/client'
 import type {} from '@deepseek-ai/dsh-client-ui-settings-plugins/client'
 import { AutoReviewSettingsCard } from './AutoReviewSettingsCard.js'
@@ -13,11 +16,26 @@ import {
   type SettingsValue,
 } from './settings-controller.js'
 import { installAutoReviewPresentation } from './presentation.js'
+import { LiveAutoReviewCard } from './LiveAutoReviewCard.js'
 
-const inject = ['slots', 'conversationEvents']
+const inject = ['slots', 'remote', 'timer']
+// TODO(dsh-session-events): Restore `conversationEvents` as a hard dependency together with
+// installAutoReviewPresentation(ctx) when DSH supports ignorable third-party Session events.
 
-function apply(ctx: ClientContext): void {
-  installAutoReviewPresentation(ctx)
+async function apply(ctx: ClientContext): Promise<void> {
+  const disposeRemote = await ctx.remote.$mount(autoReviewRemote)
+  ctx.effect(() => disposeRemote, 'auto-review live Remote')
+
+  // TODO(dsh-session-events): Restore the legacy Chat/Tool View/Trajectory projection after DSH
+  // supports ignorable third-party Session events across persistence and Client replay.
+  // installAutoReviewPresentation(ctx)
+  void installAutoReviewPresentation
+
+  ctx.slots.inject('conversation.input.dock', () => ctx.slots.register({
+    name: 'conversation.input.dock',
+    id: 'auto-review-live',
+    order: -10,
+  }, props => createElement(LiveAutoReviewCard, { ctx, sessionId: props.sessionId })))
   ctx.inject(['settingsScope'], (scope) => {
     const settings = scope.settingsScope.bind<SettingsValue>({ namespace: 'auto-review' })
     const slots = scope.get('slots')
@@ -146,4 +164,4 @@ function apply(ctx: ClientContext): void {
   })
 }
 
-export { inject, apply }
+export { inject, apply, installAutoReviewPresentation }

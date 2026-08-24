@@ -3,6 +3,7 @@ import type { ToolCallViewProps } from '@deepseek-ai/dsh-client-ui-tool/client'
 import type { ToolResultNode } from '@deepseek-ai/dsh-client-runtime/client'
 import type { PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
 import { detailRows, statusLabel } from './review.js'
+import type { AutoReviewViewState } from './review.js'
 
 interface AutoReviewToolData {
   readonly summary: string
@@ -45,28 +46,30 @@ function runningStatus(phase: string): string {
   return phase === 'awaiting-manual-approval' ? 'Awaiting approval' : 'Reviewing'
 }
 
+export function AutoReviewStateCard({ state }: { readonly state: AutoReviewViewState }): ReactElement {
+  const [open, setOpen] = useState(false)
+  return (
+    <section className="auto-review-card" data-auto-review-id={state.start.reviewId}>
+      <button
+        type="button"
+        className="auto-review-disclosure"
+        aria-expanded={open}
+        aria-label={`${open ? 'Collapse' : 'Expand'} Guardian Review`}
+        onClick={() => { setOpen(value => !value) }}
+      >
+        <span className="auto-review-disclosure-title">Guardian Review</span>
+        <span className="auto-review-disclosure-summary">{state.start.targetSummary}</span>
+        <span className="auto-review-badge">{statusLabel(state)}</span>
+        <span className="auto-review-chevron" data-open={open} aria-hidden="true">⌄</span>
+      </button>
+      {open ? <AutoReviewBody rows={detailRows(state)} /> : null}
+    </section>
+  )
+}
+
 export function AutoReviewCard(props: AutoReviewCardProps): ReactElement {
   const [open, setOpen] = useState(false)
-  if (!isToolViewProps(props)) {
-    const state = props.node.data
-    return (
-      <section className="auto-review-card" data-auto-review-id={state.start.reviewId}>
-        <button
-          type="button"
-          className="auto-review-disclosure"
-          aria-expanded={open}
-          aria-label={`${open ? 'Collapse' : 'Expand'} Guardian Review`}
-          onClick={() => { setOpen(value => !value) }}
-        >
-          <span className="auto-review-disclosure-title">Guardian Review</span>
-          <span className="auto-review-disclosure-summary">{state.start.targetSummary}</span>
-          <span className="auto-review-badge">{statusLabel(state)}</span>
-          <span className="auto-review-chevron" data-open={open} aria-hidden="true">⌄</span>
-        </button>
-        {open ? <AutoReviewBody rows={detailRows(state)} /> : null}
-      </section>
-    )
-  }
+  if (!isToolViewProps(props)) return <AutoReviewStateCard state={props.node.data} />
 
   const args = parseArgs(props.block)
   const settled = 'kind' in props.block

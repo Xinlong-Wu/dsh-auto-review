@@ -6,8 +6,10 @@ export type FieldKey = 'provider' | 'model' | 'timeoutMs' | 'maxOutputTokens' | 
   | 'reviewGenericApproval' | 'trajectoryEnabled' | 'manualOverride' | 'auditEnabled' | 'auditPath' | 'auditDetail'
   | 'auditMaxBytes' | 'maxAuditRecordBytes'
 
+export type VisibleFieldKey = Exclude<FieldKey, 'trajectoryEnabled'>
+
 export interface Field {
-  readonly key: FieldKey
+  readonly key: VisibleFieldKey
   readonly label: string
   readonly type: FieldKind
   readonly hint?: string
@@ -16,10 +18,10 @@ export interface Field {
   readonly options?: readonly (readonly [string, string])[]
 }
 
-export type Draft = Record<FieldKey, string>
-export type StorageKey = Exclude<FieldKey, 'provider' | 'model'> | 'route'
-export type FieldGroupId = 'model' | 'scope' | 'evidence' | 'approval' | 'trajectory' | 'audit'
-export interface FieldGroup { readonly id: FieldGroupId; readonly label: string; readonly fields: readonly FieldKey[]; readonly storage: readonly StorageKey[] }
+export type Draft = Record<VisibleFieldKey, string>
+export type StorageKey = Exclude<VisibleFieldKey, 'provider' | 'model'> | 'route'
+export type FieldGroupId = 'model' | 'scope' | 'evidence' | 'approval' | 'audit'
+export interface FieldGroup { readonly id: FieldGroupId; readonly label: string; readonly fields: readonly VisibleFieldKey[]; readonly storage: readonly StorageKey[] }
 export interface SettingsValue { readonly route?: { readonly provider: string; readonly model: string }; readonly [key: string]: unknown }
 export interface SettingsSnapshot extends Omit<SettingsScopeSnapshot<SettingsValue>, 'base' | 'user'> { readonly base?: SettingsValue; readonly user?: Record<string, unknown> }
 export type SettingOperation = { readonly field: string; readonly kind: 'unset' } | { readonly field: string; readonly kind: 'set'; readonly value: unknown }
@@ -37,7 +39,9 @@ export const FIELDS = [
   { key: 'reviewNetwork', label: 'Web/网络工具', type: 'boolean' },
   { key: 'reviewMcp', label: 'MCP 工具', type: 'boolean' },
   { key: 'reviewGenericApproval', label: '通用扩展权限', type: 'boolean' },
-  { key: 'trajectoryEnabled', label: '在 Trajectory 中显示 Guardian Review', type: 'boolean', hint: '开启后，每轮审查会作为独立工具显示；当前 DSH 可能无法将完成后的 standalone tool 绑定到原始 Step。' },
+  // TODO(dsh-session-events): Restore this Trajectory toggle with the legacy projection after DSH
+  // supports ignorable third-party Session events end-to-end.
+  // { key: 'trajectoryEnabled', label: '在 Trajectory 中显示 Guardian Review', type: 'boolean' },
   { key: 'manualOverride', label: '人工覆盖策略', type: 'select', options: [
     ['denied-and-unavailable', '拒绝或 Reviewer 不可用时允许单次审批'],
     ['denied-only', '仅 Guardian 拒绝时允许单次审批'],
@@ -53,7 +57,7 @@ export const FIELDS = [
   { key: 'maxAuditRecordBytes', label: '单条审计记录最大字节数', type: 'number', min: 8192, max: 4194304 },
 ] satisfies readonly Field[]
 
-export function fieldFor(key: FieldKey): Field {
+export function fieldFor(key: VisibleFieldKey): Field {
   const field = FIELDS.find(item => item.key === key)
   if (field === undefined) throw new Error(`unknown Auto Review settings field: ${key}`)
   return field
@@ -64,7 +68,8 @@ export const FIELD_GROUPS = [
   { id: 'scope', label: '审查范围', fields: ['reviewShell', 'reviewNetwork', 'reviewMcp', 'reviewGenericApproval'], storage: ['reviewShell', 'reviewNetwork', 'reviewMcp', 'reviewGenericApproval'] },
   { id: 'evidence', label: '证据预算', fields: ['maxEvidenceBytes', 'maxActionBytes', 'maxTranscriptEntries', 'maxEntryBytes'], storage: ['maxEvidenceBytes', 'maxActionBytes', 'maxTranscriptEntries', 'maxEntryBytes'] },
   { id: 'approval', label: '人工审批', fields: ['manualOverride'], storage: ['manualOverride'] },
-  { id: 'trajectory', label: 'Trajectory', fields: ['trajectoryEnabled'], storage: ['trajectoryEnabled'] },
+  // TODO(dsh-session-events): Restore the Trajectory settings group with the legacy projection.
+  // { id: 'trajectory', label: 'Trajectory', fields: ['trajectoryEnabled'], storage: ['trajectoryEnabled'] },
   { id: 'audit', label: '审计', fields: ['auditEnabled', 'auditPath', 'auditDetail', 'auditMaxBytes', 'maxAuditRecordBytes'], storage: ['auditEnabled', 'auditPath', 'auditDetail', 'auditMaxBytes', 'maxAuditRecordBytes'] },
 ] satisfies readonly FieldGroup[]
 
@@ -81,7 +86,7 @@ const DEFAULT_DRAFT_VALUES: Readonly<Draft> = Object.freeze({
   reviewNetwork: 'true',
   reviewMcp: 'true',
   reviewGenericApproval: 'true',
-  trajectoryEnabled: 'false',
+  // TODO(dsh-session-events): Restore `trajectoryEnabled: 'false'` when the UI toggle returns.
   manualOverride: 'denied-and-unavailable',
   auditEnabled: 'true',
   auditPath: '',
@@ -109,11 +114,11 @@ export function valuesToDraft(value: SettingsValue | undefined): Draft {
   return draft
 }
 
-export function storageKeyFor(field: FieldKey): StorageKey {
+export function storageKeyFor(field: VisibleFieldKey): StorageKey {
   return field === 'provider' || field === 'model' ? 'route' : field
 }
 
-export function inheritedFieldValue(snapshot: SettingsSnapshot, field: FieldKey): string {
+export function inheritedFieldValue(snapshot: SettingsSnapshot, field: VisibleFieldKey): string {
   const value = field === 'provider' || field === 'model'
     ? snapshot.base?.route?.[field]
     : snapshot.base?.[field]
@@ -128,7 +133,7 @@ export function validateDraft(draft: Draft): string | undefined {
   const provider = draft.provider.trim()
   const model = draft.model.trim()
   if ((provider === '') !== (model === '')) return 'Provider 和 Model 必须同时设置或同时留空。'
-  const parsed: Record<FieldKey, string | number | boolean> = {} as Record<FieldKey, string | number | boolean>
+  const parsed: Record<VisibleFieldKey, string | number | boolean> = {} as Record<VisibleFieldKey, string | number | boolean>
   for (const field of FIELDS) {
     const raw = draft[field.key]
     if (field.type === 'text' || field.type === 'select') {

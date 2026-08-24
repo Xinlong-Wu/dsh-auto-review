@@ -44,6 +44,15 @@ async function loadClient(options = {}) {
 function clientContext(inject) {
   return {
     inject,
+    remote: {
+      async $mount() { return () => {} },
+      autoReviewLive: {
+        async open() { return { ok: true, value: { opened: true } } },
+        async poll() { return { ok: true, value: { status: 'ready', updates: [] } } },
+        async close() { return { ok: true, value: { closed: true } } },
+      },
+    },
+    interval() { return () => {} },
     conversationEvents: { register: () => () => {} },
     slots: { inject: () => () => {}, register: () => () => {} },
     effect(installer) { return installer() },
@@ -65,7 +74,7 @@ function textOf(node) {
 async function renderSettingsCard(snapshot, options = {}) {
   const loaded = await loadClient(options)
   let optionalCallback
-  loaded.plugin.apply(clientContext((_deps, callback) => { optionalCallback = callback }))
+  await loaded.plugin.apply(clientContext((_deps, callback) => { optionalCallback = callback }))
   let slotCallback
   let registration
   const settings = {
@@ -91,14 +100,31 @@ test('client artifact registers the expected module and TSX runtime dependencies
   const { handoff, plugin, requested } = await loadClient()
   assert.equal(handoff.id, 'dsh-auto-review')
   assert.deepEqual(requested, ['react', 'react/jsx-runtime'])
-  assert.deepEqual(plugin.inject, ['slots', 'conversationEvents'])
+  assert.deepEqual(plugin.inject, ['slots', 'remote', 'timer'])
+})
+
+test('production Client registers only the transient live dock, not legacy projections', async () => {
+  const { plugin } = await loadClient()
+  const slotNames = []
+  const registrations = []
+  let legacyDefinitions = 0
+  const context = clientContext(() => {})
+  context.conversationEvents = { register() { legacyDefinitions += 1; return () => {} } }
+  context.slots = {
+    inject(name, callback) { slotNames.push(name); if (name === 'conversation.input.dock') return callback(); return () => {} },
+    register(options, component) { registrations.push({ options, component }); return () => {} },
+  }
+  await plugin.apply(context)
+  assert.equal(legacyDefinitions, 0)
+  assert.deepEqual(slotNames, ['conversation.input.dock'])
+  assert.equal(registrations[0].options.id, 'auto-review-live')
 })
 
 test('client keeps settings optional and waits for the keyed slot', async () => {
   const { plugin } = await loadClient()
   let optionalDeps
   let optionalCallback
-  plugin.apply(clientContext((deps, callback) => { optionalDeps = deps; optionalCallback = callback }))
+  await plugin.apply(clientContext((deps, callback) => { optionalDeps = deps; optionalCallback = callback }))
   assert.deepEqual(optionalDeps, ['settingsScope'])
 
   const settings = {
@@ -134,7 +160,7 @@ test('client keeps settings optional and waits for the keyed slot', async () => 
 test('client save writes only changed fields and keeps the route atomic', async () => {
   const { plugin } = await loadClient()
   let optionalCallback
-  plugin.apply(clientContext((_deps, callback) => { optionalCallback = callback }))
+  await plugin.apply(clientContext((_deps, callback) => { optionalCallback = callback }))
   const snapshot = {
     status: 'ready',
     value: { timeoutMs: 30000, maxOutputTokens: 600, maxEvidenceBytes: 131072, maxActionBytes: 32768, maxTranscriptEntries: 80, maxEntryBytes: 8192, reviewShell: true, reviewNetwork: true, reviewMcp: true, reviewGenericApproval: true, trajectoryEnabled: false, manualOverride: 'denied-and-unavailable', auditEnabled: true, auditDetail: 'summary', auditMaxBytes: 16777216, maxAuditRecordBytes: 262144 },
@@ -159,7 +185,7 @@ test('client save writes only changed fields and keeps the route atomic', async 
   const draft = {
     provider: 'review-provider', model: 'review-model', timeoutMs: '30000', maxOutputTokens: '600',
     maxEvidenceBytes: '131072', maxActionBytes: '32768', maxTranscriptEntries: '80', maxEntryBytes: '8192',
-    reviewShell: 'true', reviewNetwork: 'true', reviewMcp: 'true', reviewGenericApproval: 'true', trajectoryEnabled: 'false',
+    reviewShell: 'true', reviewNetwork: 'true', reviewMcp: 'true', reviewGenericApproval: 'true',
     manualOverride: 'denied-and-unavailable', auditEnabled: 'true', auditPath: '', auditDetail: 'summary',
     auditMaxBytes: '16777216', maxAuditRecordBytes: '262144',
   }
@@ -172,11 +198,6 @@ test('client save writes only changed fields and keeps the route atomic', async 
   await save(draft, [], ['auditDetail'])
   assert.deepEqual(writes, [['set', 'auditDetail', 'full']])
   assert.equal(snapshot.value.reviewShell, false)
-
-  writes.length = 0
-  draft.trajectoryEnabled = 'true'
-  await save(draft, [], ['trajectoryEnabled'])
-  assert.deepEqual(writes, [['set', 'trajectoryEnabled', true]])
 
   const normalSet = settings.set
   settings.set = async (field, value) => {
@@ -193,7 +214,7 @@ test('client save writes only changed fields and keeps the route atomic', async 
 test('client tolerates settingsScope without slots', async () => {
   const { plugin } = await loadClient()
   let optionalCallback
-  plugin.apply(clientContext((_deps, callback) => { optionalCallback = callback }))
+  await plugin.apply(clientContext((_deps, callback) => { optionalCallback = callback }))
   assert.doesNotThrow(() => optionalCallback({ settingsScope: { bind: () => ({}) }, get: () => undefined }))
 })
 
@@ -221,7 +242,7 @@ test('expanded settings use two-line heading, single-column groups, conditional 
   assert.deepEqual(headText.children.map(textOf), ['Auto Review', 'Guardian、人工单次审批和审计设置'])
 
   const groups = descendants(overridden.node).filter(node => node?.props?.className === 'auto-review-settings-group')
-  assert.deepEqual(groups.map(group => textOf(group.children[0].children[0])), ['审查模型', '审查范围', '证据预算', '人工审批', 'Trajectory', '审计'])
+  assert.deepEqual(groups.map(group => textOf(group.children[0].children[0])), ['审查模型', '审查范围', '证据预算', '人工审批', '审计'])
   assert.equal(groups.every(group => group.children[1].props.className === 'auto-review-settings-group-fields'), true)
   const modelLabels = descendants(groups[0]).filter(node => node?.props?.className === 'auto-review-settings-label').map(textOf)
   assert.deepEqual(modelLabels.slice(0, 2), ['Provider', 'Model'])
@@ -238,11 +259,7 @@ test('expanded settings use two-line heading, single-column groups, conditional 
 
   const scopeSwitches = descendants(groups[1]).filter(node => node?.props?.className === 'auto-review-settings-toggle')
   assert.equal(scopeSwitches.length, 4)
-  const trajectorySwitches = descendants(groups[4]).filter(node => node?.props?.className === 'auto-review-settings-toggle')
-  assert.equal(trajectorySwitches.length, 1)
-  const trajectoryInput = descendants(trajectorySwitches[0]).find(node => node?.type === 'input')
-  assert.equal(trajectoryInput.props.checked, false)
-  assert.match(textOf(groups[4]), /standalone tool/)
+  assert.doesNotMatch(textOf(overridden.node), /Trajectory|standalone tool/)
   assert.equal(scopeSwitches.every(node => descendants(node).some(child => child?.type === 'input' && child.props.type === 'checkbox')), true)
   assert.equal(scopeSwitches.every(node => descendants(node).some(child => child?.props?.className === 'auto-review-switch-track')), true)
 })
@@ -271,7 +288,7 @@ test('native tool-view declaration reuses the shared card and gates Inspect by T
       return () => { const index = registrations.indexOf(registration); if (index >= 0) registrations.splice(index, 1) }
     },
   }
-  plugin.apply({
+  plugin.installAutoReviewPresentation({
     inject() {}, conversationEvents, slots,
     effect(installer) { return installer() },
   })
@@ -342,7 +359,7 @@ test('native keyed registration failure rolls back without leaking or suppressin
       return () => { const index = registrations.indexOf(registration); if (index >= 0) registrations.splice(index, 1) }
     },
   }
-  plugin.apply({ inject() {}, conversationEvents, slots, effect(installer) { return installer() } })
+  plugin.installAutoReviewPresentation({ inject() {}, conversationEvents, slots, effect(installer) { return installer() } })
   assert.throws(() => toolSetup(), /occupied tool view key/)
   assert.equal(definitions.some(definition => definition.kind === 'auto-review-native-chat'), false)
   assert.equal(definitions.some(definition => definition.kind === 'auto-review-fallback-chat'), true)
@@ -364,7 +381,8 @@ test('settings and Guardian cards are collapsed by default', async () => {
       return () => {}
     },
   }
-  plugin.apply(context)
+  await plugin.apply(context)
+  plugin.installAutoReviewPresentation(context)
 
   const snapshot = {
     status: 'ready', value: {}, base: {}, user: {}, revision: 1, writable: true, mode: 'host',
@@ -394,9 +412,10 @@ test('settings and Guardian cards are collapsed by default', async () => {
     startSeq: 1, phase: 'completed',
     end: { finalOutcome: 'allowed-once', decisionSource: 'automated', guardianStatus: 'approved', riskLevel: 'low', userAuthorization: 'explicit', manualOverrideStatus: 'not-needed', auditPersisted: true, auditDisabled: false, durationMs: 12 },
   } } })
-  assert.equal(guardianNode.children[0].props['aria-expanded'], false)
-  const guardianBadge = descendants(guardianNode).find(child => child?.props?.className === 'auto-review-badge')
+  const renderedGuardian = guardianNode.type(guardianNode.props)
+  assert.equal(renderedGuardian.children[0].props['aria-expanded'], false)
+  const guardianBadge = descendants(renderedGuardian).find(child => child?.props?.className === 'auto-review-badge')
   assert.ok(guardianBadge)
   assert.equal(textOf(guardianBadge), 'Approved')
-  assert.equal(guardianNode.children[1], null)
+  assert.equal(renderedGuardian.children[1], null)
 })

@@ -6,6 +6,7 @@ import path from 'node:path'
 import { Buffer } from 'node:buffer'
 
 const NOFOLLOW = constants.O_NOFOLLOW ?? 0
+const READ_NOFOLLOW = constants.O_RDONLY | NOFOLLOW
 const READ_WRITE_NOFOLLOW = constants.O_RDWR | NOFOLLOW
 const APPEND_CREATE_NOFOLLOW = constants.O_WRONLY | constants.O_APPEND | constants.O_CREAT | NOFOLLOW
 const CREATE_EXCLUSIVE_NOFOLLOW = constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | NOFOLLOW
@@ -30,6 +31,7 @@ export type AuditAppendResult = Readonly<
 
 export interface AuditWriter {
   append(record: AuditFinalRecord, config: AuditConfig): Promise<AuditAppendResult>
+  latest(sessionId: string, config: AuditConfig): Promise<AuditFinalRecord | undefined>
   drain(): Promise<void>
   dispose(): Promise<void>
 }
@@ -57,7 +59,7 @@ export function resolveAuditPath(config: Pick<AuditConfig, 'auditPath'>): string
   return path.resolve(config.auditPath ?? defaultAuditPath())
 }
 
-function parseLine(buffer: Uint8Array, subject: string): void {
+function parseLine(buffer: Uint8Array, subject: string): AuditFinalRecord {
   let text: string
   try {
     text = new TextDecoder('utf-8', { fatal: true }).decode(buffer).replace(/\r$/u, '')
@@ -74,6 +76,7 @@ function parseLine(buffer: Uint8Array, subject: string): void {
   if (!isFinalRecord(record)) {
     throw new Error(`auto-review: ${subject} does not use the supported final-record schema`)
   }
+  return record
 }
 
 async function syncDirectory(directory: string): Promise<void> {
@@ -187,11 +190,58 @@ async function rotateIfNeeded(filePath: string, incomingBytes: number, maxBytes:
   return true
 }
 
+async function latestInFile(filePath: string, sessionId: string, config: AuditConfig): Promise<AuditFinalRecord | undefined> {
+  let handle
+  try {
+    handle = await open(filePath, READ_NOFOLLOW)
+  } catch (error: unknown) {
+    if (isNodeError(error) && error.code === 'ENOENT') return undefined
+    throw error
+  }
+  try {
+    const info = await handle.stat()
+    if (!info.isFile()) throw new Error('auto-review: audit descriptor must reference a regular file')
+    if (info.size > config.auditMaxBytes) throw new Error(`auto-review: audit file exceeds auditMaxBytes ${config.auditMaxBytes}`)
+    const contents = await handle.readFile()
+    let text: string
+    try {
+      text = new TextDecoder('utf-8', { fatal: true }).decode(contents)
+    } catch {
+      throw new Error('auto-review: audit file is not valid UTF-8')
+    }
+    const lines = text.split('\n')
+    if (lines.at(-1) === '') lines.pop()
+    const records = lines.map((textLine, index) => {
+      const line = Buffer.from(textLine, 'utf8')
+      if (line.length + 1 > config.maxAuditRecordBytes) {
+        throw new Error(`auto-review: audit line ${index + 1} exceeds maxAuditRecordBytes`)
+      }
+      return parseLine(line, `audit line ${index + 1}`)
+    })
+    return records.reverse().find(record => record.sessionId === sessionId)
+  } finally {
+    await handle.close()
+  }
+}
+
 export function createAuditWriter({ logger }: { logger?: AuditLogger } = {}): AuditWriter {
   let queue: Promise<void> = Promise.resolve()
   const prepared = new Set<string>()
   let disposed = false
   let poisoned: AggregateError | undefined
+
+  async function latestNow(sessionId: string, config: AuditConfig): Promise<AuditFinalRecord | undefined> {
+    if (!config.auditEnabled) return undefined
+    if (sessionId.trim() === '') throw new Error('auto-review: audit latest sessionId is invalid')
+    const filePath = resolveAuditPath(config)
+    await preparePath(filePath)
+    if (!prepared.has(filePath)) {
+      await validateAndRepair(filePath, config.maxAuditRecordBytes)
+      prepared.add(filePath)
+    }
+    return await latestInFile(filePath, sessionId, config)
+      ?? await latestInFile(`${filePath}.1`, sessionId, config)
+  }
 
   async function appendNow(record: AuditFinalRecord, config: AuditConfig): Promise<AuditAppendResult> {
     if (!config.auditEnabled) return Object.freeze({ persisted: false, disabled: true, path: null })
@@ -256,6 +306,18 @@ export function createAuditWriter({ logger }: { logger?: AuditLogger } = {}): Au
         () => undefined,
         (error: unknown) => {
           logger?.error?.(`auto-review audit write failed: ${error instanceof Error ? error.message : String(error)}`)
+        },
+      )
+      return operation
+    },
+    latest(sessionId, config) {
+      if (disposed) return Promise.reject(new Error('auto-review: audit writer is disposed'))
+      if (poisoned !== undefined) return Promise.reject(poisoned)
+      const operation = queue.then(() => latestNow(sessionId, config))
+      queue = operation.then(
+        () => undefined,
+        (error: unknown) => {
+          logger?.error?.(`auto-review audit read failed: ${error instanceof Error ? error.message : String(error)}`)
         },
       )
       return operation

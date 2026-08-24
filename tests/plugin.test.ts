@@ -1,5 +1,8 @@
 import { test } from 'vitest'
 import assert from 'node:assert/strict'
+import { mkdtemp, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
 import { apply } from '../src/index.js'
 
 function makeSession() {
@@ -21,6 +24,8 @@ async function makeContext({ preset = 'auto-review', response = '{"outcome":"all
   const logs = []
   const disposers = []
   let liveHub
+  let liveRemoteConfig
+  const sessions = new Map()
   const ctx = {
     llm: {
       stream: () => (async function* () {
@@ -29,10 +34,11 @@ async function makeContext({ preset = 'auto-review', response = '{"outcome":"all
       })(),
     },
     permissionPresets: { current: () => preset },
+    sessions: { get: id => sessions.get(String(id)) },
     sandboxPolicy: { resolve: () => ({ mode: 'read-only', workspaceRoot: '/workspace' }) },
     events: { dispatch: () => [] },
     get: name => services[name],
-    async plugin(_service, config) { liveHub = config.hub },
+    async plugin(_service, config) { liveHub = config.hub; liveRemoteConfig = config },
     effect(installer) { const disposer = installer(); disposers.push(disposer); return disposer },
     inject(deps, callback) { if (deps[0] === 'settings') optionalSettings = callback },
     on(name, handler, options) {
@@ -47,7 +53,7 @@ async function makeContext({ preset = 'auto-review', response = '{"outcome":"all
     },
   }
   await apply(ctx, { auditEnabled: false, manualOverride: 'never', ...config })
-  return { ctx, handlers, optionalSettings: () => optionalSettings, logs, disposers, liveHub }
+  return { ctx, handlers, optionalSettings: () => optionalSettings, logs, disposers, liveHub, liveRemoteConfig, sessions }
 }
 
 function request(session = makeSession()) {
@@ -70,6 +76,36 @@ test('non-auto-review presets delegate to the next answerer', async () => {
   const outcome = await harness.handlers.get('approval/request')(item.value, async () => { delegated += 1; return 'allowed-once' })
   assert.equal(outcome, 'allowed-once')
   assert.equal(delegated, 1)
+})
+
+test('persisted-card recovery requires a materialized Auto Review session', async () => {
+  const enabled = await makeContext()
+  const session = makeSession()
+  enabled.sessions.set(session.id, session)
+  assert.equal(enabled.liveRemoteConfig.enabled(session.id), true)
+  assert.equal(enabled.liveRemoteConfig.enabled('missing'), false)
+
+  const disabled = await makeContext({ preset: 'workspace-write' })
+  disabled.sessions.set(session.id, session)
+  assert.equal(disabled.liveRemoteConfig.enabled(session.id), false)
+  assert.equal(await disabled.liveRemoteConfig.restore(session.id), undefined)
+})
+
+test('Host recovery converts the latest persisted audit record into a completed card', async () => {
+  const directory = await mkdtemp(path.join(tmpdir(), 'dsh-auto-review-restore-'))
+  const auditPath = path.join(directory, 'audit.jsonl')
+  await writeFile(auditPath, `${JSON.stringify({
+    schemaVersion: 1, type: 'auto-review/final', reviewId: 'persisted', sessionId: 'session-1', callId: 'call-1',
+    toolName: 'bash', target: { kind: 'shell-execution', summary: 'run tests' }, startedAt: 10, completedAt: 20, durationMs: 10,
+    guardian: { status: 'denied', rationale: 'Authorization: secret', riskLevel: 'high', userAuthorization: 'unknown', failure: null },
+    manualOverride: { requested: true, outcome: 'approved' }, finalOutcome: 'allowed-once', decisionSource: 'manual-override',
+  })}\n`, { mode: 0o600 })
+  const harness = await makeContext({ config: { auditEnabled: true, auditPath } })
+  const session = makeSession()
+  harness.sessions.set(session.id, session)
+  const updates = await harness.liveRemoteConfig.restore(session.id)
+  assert.deepEqual(updates.map(update => update.kind), ['start', 'end'])
+  assert.equal(updates[1].data.guardianReason, 'Authorization: [redacted]')
 })
 
 test('generic approvals are reviewed in auto-review mode', async () => {

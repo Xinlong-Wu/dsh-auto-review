@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import type { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
-import type { Session } from '@deepseek-ai/dsh-session'
+import { SessionId, type Session } from '@deepseek-ai/dsh-session'
 import type { ApprovalRequest } from '@deepseek-ai/dsh-user-approval'
 import type {} from '@deepseek-ai/dsh-fs'
 import { MessageId } from '@deepseek-ai/dsh-llm'
@@ -28,6 +28,7 @@ import { orchestrateReview } from './orchestrator.js'
 import { createPendingTargetStore } from './pending-targets.js'
 import { LiveReviewHub } from './live-review.js'
 import { AutoReviewLiveRemote } from './live-remote.js'
+import { restoreAuditUpdates } from './review-restore.js'
 import {
   classifyProactiveTarget,
   createExtensionTarget,
@@ -44,7 +45,7 @@ export {
 } from './events.js'
 
 export const name = 'dsh-auto-review'
-export const inject = ['llm', 'approval', 'permissionPresets', 'sandboxPolicy', 'tools'] as const
+export const inject = ['llm', 'approval', 'permissionPresets', 'sandboxPolicy', 'sessions', 'tools'] as const
 export { Config }
 
 function injectNotice(agent: Agent, text: string): void {
@@ -130,7 +131,17 @@ export async function apply(ctx: Context, inputConfig: ConfigInput = {}): Promis
   const pendingTargets = createPendingTargetStore<Session, ReviewTarget, AbortSignal>()
   const audit = createAuditWriter({ logger: ctx.logger })
   const live = new LiveReviewHub()
-  await ctx.plugin(AutoReviewLiveRemote, { hub: live })
+  await ctx.plugin(AutoReviewLiveRemote, {
+    hub: live,
+    enabled: (sessionId) => {
+      const session = ctx.sessions.get(SessionId(sessionId))
+      return session !== undefined && ctx.permissionPresets.current(session.events) === 'auto-review'
+    },
+    restore: async (sessionId) => {
+      const record = await audit.latest(sessionId, configs.get())
+      return record === undefined ? undefined : restoreAuditUpdates(record)
+    },
+  })
 
   ctx.effect(() => async () => {
     lifecycle.abort(new Error('auto-review plugin disposed'))

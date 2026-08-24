@@ -98,7 +98,7 @@ async function renderSettingsCard(snapshot, options = {}) {
 
 test('client artifact registers the expected module and TSX runtime dependencies', async () => {
   const { handoff, plugin, requested } = await loadClient()
-  assert.equal(handoff.id, 'dsh-auto-review')
+  assert.equal(handoff.id, 'dsh-auto-review-plugin')
   assert.deepEqual(requested, ['react', 'react/jsx-runtime'])
   assert.deepEqual(plugin.inject, ['slots', 'remote', 'timer'])
 })

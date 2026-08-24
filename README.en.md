@@ -19,7 +19,7 @@ See [Security and audit](docs/security-and-audit.en.md) for details.
 
 ## Install
 
-The npm package is `dsh-auto-review-plugin`; its runtime plugin identity remains `dsh-auto-review`.
+The npm package and Client module identity are `dsh-auto-review-plugin`; the Host runtime plugin name remains `dsh-auto-review`.
 
 ```bash
 cd dsh-auto-review

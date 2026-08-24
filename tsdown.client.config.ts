@@ -1,6 +1,6 @@
 import { defineConfig } from 'tsdown'
 
-const id = 'dsh-auto-review'
+const id = 'dsh-auto-review-plugin'
 const externals = ['react', 'react/jsx-runtime']
 
 export default defineConfig({

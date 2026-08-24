@@ -19,7 +19,7 @@
 
 ## 安装
 
-npm 包名为 `dsh-auto-review-plugin`；插件运行时身份仍为 `dsh-auto-review`。
+npm 包名与 Client 模块身份为 `dsh-auto-review-plugin`；Host 插件运行时名称仍为 `dsh-auto-review`。
 
 ```bash
 cd dsh-auto-review

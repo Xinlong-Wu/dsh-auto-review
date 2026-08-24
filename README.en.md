@@ -13,7 +13,7 @@
 - Ambiguous calls, tool mismatch, oversized evidence, reviewer failures, malformed output, and generic approvals without one exact logged action fail closed.
 - When auditing is enabled, any grant requires the final JSONL record to be appended and `fsync`ed first.
 - Manual override reuses DSH's native **Reject / Allow once** panel instead of a large question containing full arguments.
-- Chat and Trajectory store only bounded summaries and enum-like status fields—never raw arguments, evidence, or Guardian rationale.
+- Chat and Trajectory never store raw arguments or evidence; beyond enum-like status fields, they store only one Guardian decision reason capped at 240 characters with common credentials and URL query values redacted.
 
 See [Security and audit](docs/security-and-audit.en.md) for details.
 

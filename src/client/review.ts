@@ -36,6 +36,7 @@ export interface AutoReviewEndData {
   readonly finalOutcome: string
   readonly decisionSource: string
   readonly guardianStatus: string
+  readonly guardianReason?: string | null
   readonly riskLevel: string | null
   readonly userAuthorization: string | null
   readonly failure: string | null
@@ -102,8 +103,8 @@ export function detailRows(state: AutoReviewViewState): Array<readonly [string, 
   return [
     ['Tool', state.start.toolName],
     ['Target', state.start.targetKind],
-    ['Status', statusLabel(state)],
     ['Guardian', end?.guardianStatus ?? 'running'],
+    ...(end?.guardianReason === undefined || end.guardianReason === null ? [] : [['Reason', end.guardianReason] as const]),
     ['Risk', end?.riskLevel ?? '—'],
     ['Authorization', end?.userAuthorization ?? '—'],
     ['Manual approval', end?.manualOverrideStatus ?? '—'],
@@ -177,8 +178,8 @@ function toolRoot(context: ConversationNodeContext<AutoReviewViewState>): Runnin
     statusLabel(state),
     `Tool: ${state.start.toolName}`,
     `Target: ${state.start.targetKind}`,
-    `Status: ${statusLabel(state)}`,
     `Guardian: ${state.end.guardianStatus}`,
+    ...(state.end.guardianReason === undefined || state.end.guardianReason === null ? [] : [`Reason: ${state.end.guardianReason}`]),
     `Risk: ${state.end.riskLevel ?? '—'}`,
     `Authorization: ${state.end.userAuthorization ?? '—'}`,
     `Manual approval: ${state.end.manualOverrideStatus}`,

@@ -77,7 +77,6 @@ export function AutoReviewCard(props: AutoReviewCardProps): ReactElement {
     : [
       ['Tool', args.toolName],
       ['Target', args.targetKind],
-      ['Status', status],
       ['Guardian', 'running'],
     ]
   const inspect = args.trajectoryEnabled === true ? props.inspect : undefined

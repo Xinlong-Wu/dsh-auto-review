@@ -36,6 +36,7 @@ const end = event('auto-review/end', 12, {
   finalOutcome: 'allowed-once',
   decisionSource: 'manual-override',
   guardianStatus: 'denied',
+  guardianReason: 'Explicit authorization does not cover this high-risk action.',
   riskLevel: 'high',
   userAuthorization: 'unknown',
   failure: null,
@@ -105,7 +106,7 @@ test('Trajectory contribution is absent by default and requires an explicit per-
   }
 })
 
-test('review projections contain only bounded summary and enum metadata', () => {
+test('review projections contain bounded summary, safe reason, and enum metadata', () => {
   setNativeAutoReviewChatEnabled(true)
   let state = startState(autoReviewNativeChatDefinition)
   state = autoReviewNativeChatDefinition.update(context(autoReviewNativeChatDefinition.kind, state), { event: end, location: { kind: 'unresolved' } })
@@ -114,6 +115,8 @@ test('review projections contain only bounded summary and enum metadata', () => 
   const serialized = JSON.stringify({ chat, trajectory })
   assert.doesNotMatch(serialized, /arguments|rationale|credential|secret/i)
   assert.match(serialized, /run workspace formatter/)
+  assert.match(serialized, /Reason: Explicit authorization does not cover this high-risk action\./)
+  assert.doesNotMatch(serialized, /Status:/)
   assert.match(serialized, /Manual approval/)
   setNativeAutoReviewChatEnabled(false)
 })

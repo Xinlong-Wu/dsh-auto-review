@@ -18,6 +18,7 @@ import {
   AUTO_REVIEW_START_EVENT,
   AUTO_REVIEW_STATUS_EVENT,
   emitObserved,
+  guardianReasonSummary,
 } from './events.js'
 import type { AutoReviewEndData, AutoReviewStartData, AutoReviewStatusData } from './events.js'
 import { deepFreeze } from './freeze.js'
@@ -201,6 +202,7 @@ export async function orchestrateReview(input: {
     finalOutcome,
     decisionSource: finalDecisionSource,
     guardianStatus: guardian.status,
+    guardianReason: guardianReasonSummary(guardian.rationale),
     riskLevel: guardian.riskLevel,
     userAuthorization: guardian.userAuthorization,
     failure: guardian.failure,

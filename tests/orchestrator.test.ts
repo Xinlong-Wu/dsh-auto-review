@@ -55,6 +55,7 @@ test('orchestrator emits one live pair and persists one final allow record', asy
   assert.deepEqual(value.appended.map(entry => entry[0]), ['auto-review/start', 'auto-review/end'])
   assert.equal(value.appended[0][1].trajectoryEnabled, true)
   assert.equal('rationale' in value.appended[1][1], false)
+  assert.equal(value.appended[1][1].guardianReason, null)
   assert.equal('arguments' in value.appended[0][1], false)
 })
 
@@ -90,6 +91,7 @@ test('manual approval preserves Guardian denial and still audits before allow', 
   assert.equal(result.record.decisionSource, 'manual-override')
   assert.deepEqual(value.appended.map(entry => entry[0]), ['auto-review/start', 'auto-review/status', 'auto-review/end'])
   assert.equal(value.appended[1][1].phase, 'awaiting-manual-approval')
+  assert.equal(value.appended[2][1].guardianReason, 'network risk')
 })
 
 test('throwing and rejecting observers cannot alter the approval result', async () => {

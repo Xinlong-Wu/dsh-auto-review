@@ -105,6 +105,8 @@ test('Guardian denial uses the standard allow-once answerer without duplicate no
     'auto-review/start', 'auto-review/status', 'auto-review/end',
   ])
   assert.equal('rationale' in item.value.agent.session.events.at(-1).data, false)
+  assert.equal(item.value.agent.session.events.at(-1).data.guardianReason, 'command contains secret [redacted]')
+  assert.doesNotMatch(JSON.stringify(item.value.agent.session.events.at(-1).data), /ABC/)
 })
 
 test('disposing the plugin aborts and drains an active review', async () => {

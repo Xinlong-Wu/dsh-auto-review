@@ -33,6 +33,7 @@ export interface AutoReviewEndData {
   readonly finalOutcome: string
   readonly decisionSource: string
   readonly guardianStatus: string
+  readonly guardianReason?: string | null
   readonly riskLevel: string | null
   readonly userAuthorization: string | null
   readonly failure: string | null
@@ -48,6 +49,19 @@ declare module '@deepseek-ai/dsh-session/types' {
     'auto-review/status': AutoReviewStatusData
     'auto-review/end': AutoReviewEndData
   }
+}
+
+const MAX_GUARDIAN_REASON_CHARS = 240
+
+export function guardianReasonSummary(value: string | null): string | null {
+  if (value === null) return null
+  const compact = value
+    .replace(/\s+/gu, ' ')
+    .trim()
+    .replace(/([?&][^=\s&]+)=([^&\s]+)/gu, '$1=[redacted]')
+    .replace(/\b(authorization|bearer|token|password|passwd|secret|api[_-]?key)\b(\s*[:=]\s*|\s+)([^\s,;]+)/giu, '$1$2[redacted]')
+  if (compact === '') return null
+  return compact.slice(0, MAX_GUARDIAN_REASON_CHARS)
 }
 
 export interface AutoReviewStartedPayload extends AutoReviewStartData {

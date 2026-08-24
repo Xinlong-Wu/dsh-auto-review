@@ -20,7 +20,7 @@
 - `auto-review/status`，当前用于 `awaiting-manual-approval`
 - `auto-review/end`
 
-它们仅包含 review/call 身份、工具名、target kind、受限 summary、本轮 Trajectory 展示布尔值、时间、枚举状态、耗时和审计状态。它们不包含 raw arguments、证据、凭据、查询值或 Guardian rationale。
+它们仅包含 review/call 身份、工具名、target kind、受限 summary、本轮 Trajectory 展示布尔值、时间、枚举状态、耗时、审计状态，以及最多 240 字符且经过常见凭据和 URL query 脱敏的 Guardian 判断原因。它们不包含 raw arguments 或证据。
 
 这组 Session 事件用于 Web 回放，不改变 JSONL 规则：JSONL 仍然每次 Review 只有一条 `auto-review/final`。
 
@@ -32,7 +32,7 @@
 - 受限 target summary
 - Reviewing / Awaiting approval / Approved / Allowed once / Denied / Cancelled / Unavailable
 
-展开后显示工具、target kind、Guardian status、risk、authorization、manual approval、audit 和 duration。只有本轮 `trajectoryEnabled` 为 `true` 且 DSH 提供 inspect callback 时才显示 Inspect 按钮；Trajectory 关闭时不会显示。不会显示完整命令、URL 参数、证据或自由文本理由。
+展开后显示工具、target kind、Guardian status、简短判断原因、risk、authorization、manual approval、audit 和 duration；不再重复显示 Status 行。只有本轮 `trajectoryEnabled` 为 `true` 且 DSH 提供 inspect callback 时才显示 Inspect 按钮；Trajectory 关闭时不会显示。不会显示完整命令、URL 参数或证据。
 
 ## Trajectory 阶段
 

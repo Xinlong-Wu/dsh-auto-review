@@ -24,11 +24,10 @@ Guardian 会收到经字节预算约束的待执行参数和上下文摘要。�
 普通日志、durable Session UI 事件、Chat 卡片和 Trajectory 节点不包含：
 
 - raw tool arguments；
-- credentials 或 URL query values；
 - 完整 evidence/transcript；
-- Guardian rationale 或其他自由文本判断。
+- 未经处理的 Guardian rationale。
 
-这些 UI 表面只使用 owned scalar summary 和枚举状态。
+这些 UI 表面使用 owned scalar summary、枚举状态，以及一条最多 240 字符的 Guardian 判断原因。写入 Session 前会压缩空白，并遮盖常见 token/password/Authorization/API key 值及 URL query values；模型提示也明确禁止复述命令、参数、凭据和其他敏感证据。
 
 ## JSONL audit-before-allow
 

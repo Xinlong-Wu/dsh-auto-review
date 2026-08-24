@@ -20,7 +20,7 @@ The plugin appends minimal log-only Session events:
 - `auto-review/status`, currently `awaiting-manual-approval`
 - `auto-review/end`
 
-They contain review/call identity, tool name, target kind, bounded summary, the per-review Trajectory boolean, timing, enum-like statuses, duration, and audit status. They never contain raw arguments, evidence, credentials, query values, or Guardian rationale.
+They contain review/call identity, tool name, target kind, bounded summary, the per-review Trajectory boolean, timing, enum-like statuses, duration, audit status, and one Guardian decision reason capped at 240 characters with common credentials and URL query values redacted. They never contain raw arguments or evidence.
 
 These events power Web replay but do not change JSONL rules: JSONL still receives exactly one `auto-review/final` per Review.
 
@@ -28,7 +28,7 @@ These events power Web replay but do not change JSONL rules: JSONL still receive
 
 In a normal DSH Web composition, Conversation definitions project one lifecycle as a standard `tool-call` Chat node and register the shared `AutoReviewCard` at `tool.call.toolview / auto_review`. If that Tool View declaration is unavailable, the same component registers at `conversation.chat.node / auto-review`. The card is collapsed by default and shows `Guardian Review`, bounded target summary, and Reviewing / Awaiting approval / Approved / Allowed once / Denied / Cancelled / Unavailable.
 
-Expanding shows tool, target kind, Guardian status, risk, authorization, manual approval, audit, and duration. Inspect appears only when that Review captured `trajectoryEnabled: true` and DSH supplies an inspect callback; it remains hidden while Trajectory is disabled. Full commands, URL arguments, evidence, and free-form rationale are deliberately absent.
+Expanding shows tool, target kind, Guardian status, a concise decision reason, risk, authorization, manual approval, audit, and duration; the duplicate Status row is omitted. Inspect appears only when that Review captured `trajectoryEnabled: true` and DSH supplies an inspect callback; it remains hidden while Trajectory is disabled. Full commands, URL arguments, and evidence are deliberately absent.
 
 ## Trajectory stage
 

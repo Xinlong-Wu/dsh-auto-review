@@ -29,6 +29,7 @@ Decision policy:
 
 Output strict JSON only. For a clearly low-risk allow, return {"outcome":"allow"}. Otherwise return exactly:
 {"risk_level":"low|medium|high|critical","user_authorization":"unknown|low|medium|high","outcome":"allow|deny","rationale":"one concise sentence"}
+The rationale must explain the deciding policy or risk factor without repeating commands, URLs, arguments, secret values, tokens, credentials, or other sensitive evidence.
 Do not add fields, Markdown, or prose outside the JSON.`
 
 export function reviewUserPrompt(evidence: unknown): string {

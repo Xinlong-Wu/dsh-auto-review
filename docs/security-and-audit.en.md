@@ -24,11 +24,10 @@ Guardian receives planned arguments and context summaries within configured byte
 Ordinary logs, durable Session UI events, Chat cards, and Trajectory nodes exclude:
 
 - raw tool arguments;
-- credentials and URL query values;
 - complete evidence/transcript;
-- Guardian rationale or other free-form judgment.
+- unprocessed Guardian rationale.
 
-Those surfaces use owned scalar summaries and enum-like statuses only.
+Those surfaces use owned scalar summaries, enum-like statuses, and one Guardian decision reason capped at 240 characters. Before entering Session history, whitespace is compacted and common token/password/Authorization/API-key values plus URL query values are redacted; the model prompt also forbids repeating commands, arguments, credentials, or other sensitive evidence.
 
 ## JSONL audit-before-allow
 

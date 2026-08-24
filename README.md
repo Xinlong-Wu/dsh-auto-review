@@ -13,7 +13,7 @@
 - 不明确的 call、工具不匹配、证据超限、Reviewer 故障、非法输出和无法还原精确动作的通用审批都会 fail closed。
 - 启用审计时，任何批准都必须先成功追加并 `fsync` 最终 JSONL 记录。
 - 人工覆盖复用 DSH 原生“拒绝 / 允许一次”面板，不再显示包含完整参数的大段问题 UI。
-- Chat 和 Trajectory 只显示受限摘要与枚举状态，不保存原始参数、证据或 Guardian 自由文本理由。
+- Chat 和 Trajectory 不保存原始参数或证据；除枚举状态外，只额外保存一条最多 240 字符、经常见凭据和 URL query 脱敏的 Guardian 判断原因。
 
 详细模型见[安全与审计](docs/security-and-audit.md)。
 

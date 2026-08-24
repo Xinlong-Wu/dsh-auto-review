@@ -126,6 +126,8 @@ test('production Client installs styles without enabling legacy presentation', a
   assert.equal(appended.id, 'dsh-auto-review-client-style')
   assert.equal(appended.dataset.plugin, 'dsh-auto-review')
   assert.match(appended.textContent, /\.auto-review-settings,.auto-review-card/)
+  assert.match(appended.textContent, /\.auto-review-card\{[^}]*--dsh-composer-card-max-width/)
+  assert.match(appended.textContent, /\.auto-review-card\{[^}]*background:var\(--dsw-specific-tip\)/)
 })
 
 test('production Client registers only the transient live dock, not legacy projections', async () => {

@@ -42,16 +42,18 @@ async function loadClient(options = {}) {
 }
 
 function clientContext(inject) {
+  const remote = {
+    async $mount() { return () => {} },
+    autoReviewLive: {
+      async open() { return { ok: true, value: { opened: true } } },
+      async poll() { return { ok: true, value: { status: 'ready', updates: [] } } },
+      async close() { return { ok: true, value: { closed: true } } },
+    },
+  }
   return {
     inject,
-    remote: {
-      async $mount() { return () => {} },
-      autoReviewLive: {
-        async open() { return { ok: true, value: { opened: true } } },
-        async poll() { return { ok: true, value: { status: 'ready', updates: [] } } },
-        async close() { return { ok: true, value: { closed: true } } },
-      },
-    },
+    remote,
+    get(name) { return name === 'remote.autoReviewLive' ? remote.autoReviewLive : undefined },
     interval() { return () => {} },
     conversationEvents: { register: () => () => {} },
     slots: { inject: () => () => {}, register: () => () => {} },
@@ -118,6 +120,43 @@ test('production Client registers only the transient live dock, not legacy proje
   assert.equal(legacyDefinitions, 0)
   assert.deepEqual(slotNames, ['conversation.input.dock'])
   assert.equal(registrations[0].options.id, 'auto-review-live')
+})
+
+test('live dock callbacks retain injected services after the plugin apply context ends', async () => {
+  const { plugin } = await loadClient()
+  const calls = []
+  const live = {
+    async open(sessionId, watcherId) { calls.push(['open', sessionId, watcherId]); return { ok: true, value: { opened: true } } },
+    async poll(sessionId, watcherId) { calls.push(['poll', sessionId, watcherId]); return { ok: true, value: { status: 'ready', updates: [] } } },
+    async close(sessionId, watcherId) { calls.push(['close', sessionId, watcherId]); return { ok: true, value: { closed: true } } },
+  }
+  const remote = { async $mount() { return () => {} }, autoReviewLive: live }
+  let active = true
+  let registration
+  const context = clientContext(() => {})
+  Object.defineProperty(context, 'remote', {
+    get() {
+      if (!active) throw new Error('cannot get remote outside apply')
+      return remote
+    },
+  })
+  context.get = name => name === 'remote.autoReviewLive' ? live : undefined
+  context.slots = {
+    inject(name, callback) { if (name === 'conversation.input.dock') callback(); return () => {} },
+    register(options, component) { registration = { options, component }; return () => {} },
+  }
+
+  await plugin.apply(context)
+  active = false
+  const injected = registration.options.inject('session-b')
+  await injected.openLiveReview('watcher-1')
+  await injected.pollLiveReview('watcher-1')
+  await injected.closeLiveReview('watcher-1')
+  assert.deepEqual(calls, [
+    ['open', 'session-b', 'watcher-1'],
+    ['poll', 'session-b', 'watcher-1'],
+    ['close', 'session-b', 'watcher-1'],
+  ])
 })
 
 test('client keeps settings optional and waits for the keyed slot', async () => {

@@ -1,4 +1,3 @@
-import { createElement } from 'react'
 import type { ClientContext } from '@deepseek-ai/dsh-client-runtime/client'
 import type {} from '@deepseek-ai/dsh-api-remotes/client'
 import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
@@ -25,6 +24,9 @@ const inject = ['slots', 'remote', 'timer']
 async function apply(ctx: ClientContext): Promise<void> {
   const disposeRemote = await ctx.remote.$mount(autoReviewRemote)
   ctx.effect(() => disposeRemote, 'auto-review live Remote')
+  const liveRemote = ctx.get('remote.autoReviewLive') as ClientContext['remote']['autoReviewLive'] | undefined
+  if (liveRemote === undefined) throw new Error('auto-review Client Remote namespace was not mounted')
+  const scheduleInterval = ctx.interval.bind(ctx)
 
   // TODO(dsh-session-events): Restore the legacy Chat/Tool View/Trajectory projection after DSH
   // supports ignorable third-party Session events across persistence and Client replay.
@@ -35,7 +37,13 @@ async function apply(ctx: ClientContext): Promise<void> {
     name: 'conversation.input.dock',
     id: 'auto-review-live',
     order: -10,
-  }, props => createElement(LiveAutoReviewCard, { ctx, sessionId: props.sessionId })))
+    inject: sessionId => ({
+      openLiveReview: watcherId => liveRemote.open(sessionId, watcherId),
+      pollLiveReview: watcherId => liveRemote.poll(sessionId, watcherId),
+      closeLiveReview: watcherId => liveRemote.close(sessionId, watcherId),
+      scheduleInterval,
+    }),
+  }, LiveAutoReviewCard))
   ctx.inject(['settingsScope'], (scope) => {
     const settings = scope.settingsScope.bind<SettingsValue>({ namespace: 'auto-review' })
     const slots = scope.get('slots')

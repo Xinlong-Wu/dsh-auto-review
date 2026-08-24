@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactElement } from 'react'
 import type { ClientContext } from '@deepseek-ai/dsh-client-runtime/client'
+import type { PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
 import type {} from '@deepseek-ai/cordis-plugin-timer'
 import type {} from '@deepseek-ai/dsh-api-remotes/client'
 import type { LiveReviewUpdate } from '../live-contract.js'
@@ -23,7 +24,22 @@ export function applyLiveUpdate(state: AutoReviewViewState | null, update: LiveR
   return Object.freeze({ ...state, phase: 'completed', end: update.data, endSeq: 0 })
 }
 
-export function LiveAutoReviewCard({ ctx, sessionId }: { readonly ctx: ClientContext; readonly sessionId: string }): ReactElement | null {
+type AutoReviewLiveRemote = ClientContext['remote']['autoReviewLive']
+
+export interface LiveAutoReviewCardProps extends PropsRuntime<'conversation.input.dock'> {
+  readonly openLiveReview: (watcherId: string) => ReturnType<AutoReviewLiveRemote['open']>
+  readonly pollLiveReview: (watcherId: string) => ReturnType<AutoReviewLiveRemote['poll']>
+  readonly closeLiveReview: (watcherId: string) => ReturnType<AutoReviewLiveRemote['close']>
+  readonly scheduleInterval: (callback: () => void, milliseconds: number) => () => void
+}
+
+export function LiveAutoReviewCard({
+  sessionId,
+  openLiveReview,
+  pollLiveReview,
+  closeLiveReview,
+  scheduleInterval,
+}: LiveAutoReviewCardProps): ReactElement | null {
   const [state, setState] = useState<AutoReviewViewState | null>(null)
 
   useEffect(() => {
@@ -32,14 +48,14 @@ export function LiveAutoReviewCard({ ctx, sessionId }: { readonly ctx: ClientCon
     let polling = false
 
     const open = async (): Promise<void> => {
-      const result = await ctx.remote.autoReviewLive.open(sessionId, watcherId)
+      const result = await openLiveReview(watcherId)
       if (!result.ok) throw new Error(`${result.error.code}: ${result.error.message}`)
     }
     const poll = async (): Promise<void> => {
       if (disposed || polling) return
       polling = true
       try {
-        const result = await ctx.remote.autoReviewLive.poll(sessionId, watcherId)
+        const result = await pollLiveReview(watcherId)
         if (!result.ok || disposed) return
         if (result.value.status === 'missing') {
           setState(null)
@@ -58,13 +74,13 @@ export function LiveAutoReviewCard({ ctx, sessionId }: { readonly ctx: ClientCon
 
     setState(null)
     void open().catch(() => {})
-    const disposeInterval = ctx.interval(() => { void poll() }, 250)
+    const disposeInterval = scheduleInterval(() => { void poll() }, 250)
     return () => {
       disposed = true
       disposeInterval()
-      void ctx.remote.autoReviewLive.close(sessionId, watcherId)
+      void closeLiveReview(watcherId).catch(() => {})
     }
-  }, [ctx, sessionId])
+  }, [closeLiveReview, openLiveReview, pollLiveReview, scheduleInterval, sessionId])
 
   return state === null ? null : <AutoReviewStateCard key={state.start.reviewId} state={state} />
 }

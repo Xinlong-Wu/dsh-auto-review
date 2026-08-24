@@ -5,7 +5,7 @@
 ## Architecture
 
 - Host: `src/index.ts` connects `tools/pre-execute` and `approval/request` and mounts `AutoReviewLiveRemote`; `orchestrator.ts` owns Guardian, native manual approval, audit, and lifecycle; `LiveReviewHub` owns bounded, non-replaying in-memory watcher queues; `audit.ts` writes final JSONL.
-- Client: the settings card registers in `settings.plugin.item`; `LiveAutoReviewCard` polls the generated Typert Remote roughly every 250 ms in `conversation.input.dock` and reuses `AutoReviewStateCard`.
+- Client: the settings card registers in `settings.plugin.item`; plugin `apply()` captures the generated Typert Remote and timer callbacks, then supplies them to `LiveAutoReviewCard` through the `conversation.input.dock` inject face for polling roughly every 250 ms. The React component never retains Cordis `ctx`, so a session-switch remount cannot escape the plugin injection context.
 - Host and Client exchange minimal JSON through the Remote only. `src/client/review.ts`, Chat/Tool View/Trajectory registration, and Host Session appends remain compiled and tested, but production entry points comment them out under `TODO(dsh-session-events)`.
 
 ## TypeScript-only workflow
